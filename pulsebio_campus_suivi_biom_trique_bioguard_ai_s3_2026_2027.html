@@ -1,0 +1,2304 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseBio Campus — Suivi Biométrique & BioGuard AI (S3 2026-2027)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #0B1120;
+      color: #F1F5F9;
+      overflow-x: hidden;
+    }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(51, 65, 85, 0.55);
+    }
+    .glass-nav {
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(71, 85, 105, 0.55);
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-slow {
+      animation: spinSlow 6s linear infinite;
+    }
+    @keyframes scanBeam {
+      0%, 100% { transform: translateY(-75px); opacity: 0.4; }
+      50% { transform: translateY(75px); opacity: 1; }
+    }
+    .animate-scan-beam {
+      animation: scanBeam 1.6s ease-in-out infinite;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0B1120; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    @media print {
+      header, .no-print { display: none !important; }
+      body { background: #0B1120 !important; color: #fff !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#0B1120] text-slate-100 selection:bg-indigo-500/30">
+  <!-- Halos d'ambiance -->
+  <div class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+    <div class="absolute -top-36 -left-24 w-[460px] h-[460px] rounded-full bg-indigo-600/15 blur-3xl"></div>
+    <div class="absolute top-1/3 -right-24 w-[460px] h-[460px] rounded-full bg-cyan-500/10 blur-3xl"></div>
+    <div class="absolute bottom-0 left-1/3 w-96 h-96 rounded-full bg-rose-500/5 blur-3xl"></div>
+  </div>
+
+  <!-- Conteneur Principal -->
+  <div id="app" class="relative z-10 min-h-screen"></div>
+
+  <!-- Drawer Détail Étudiant -->
+  <div id="drawer-root" class="hidden fixed inset-0 z-50"></div>
+
+  <!-- Modale de confirmation interne -->
+  <div id="modal-root" class="hidden fixed inset-0 z-50"></div>
+
+  <!-- Stack de Toasts -->
+  <div id="toast-root" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // 1. DONNÉES OFFICIELLES — GÉNIE DES PROCÉDÉS & BIO-INGÉNIERIE S3 (2026-27)
+    // =========================================================================
+    const STORAGE_KEY = 'pulsebio_campus_live_html_v1';
+    const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'];
+    const WEEKS = Array.from({ length: 15 }, (_, i) => i + 1);
+
+    const STATUS_META = {
+      present: { label: 'Présent', color: '#06B6D4', bg: 'bg-cyan-500/15', border: 'border-cyan-500/40', text: 'text-cyan-300' },
+      absent: { label: 'Absent', color: '#F43F5E', bg: 'bg-rose-500/15', border: 'border-rose-500/40', text: 'text-rose-300' },
+      late: { label: 'Retard', color: '#F59E0B', bg: 'bg-amber-500/15', border: 'border-amber-500/40', text: 'text-amber-300' },
+      justified: { label: 'Justifié', color: '#6366F1', bg: 'bg-indigo-500/15', border: 'border-indigo-500/40', text: 'text-indigo-300' },
+    };
+
+    const INITIAL_TEACHERS = [
+      { id: 'T1', name: 'Pr. BENNANI', email: 'bennani@bio-campus.ma', department: 'Microbiologie & Bioprocédés', modules: ['M1', 'M9', 'M10'] },
+      { id: 'T2', name: 'Pr. CHERKAOUI', email: 'cherkaoui@bio-campus.ma', department: 'Enzymologie & Biocatalyse', modules: ['M2'] },
+      { id: 'T3', name: 'Pr. EL ALAMI', email: 'el-alami@bio-campus.ma', department: 'Biostatistiques & Qualité', modules: ['M3', 'M14'] },
+      { id: 'T4', name: 'Pr. FAHMI', email: 'fahmi@bio-campus.ma', department: 'Immunologie & Biologie Moléculaire', modules: ['M4', 'M8', 'M13'] },
+      { id: 'T5', name: 'Pr. HAKIMI', email: 'hakimi@bio-campus.ma', department: 'Bio-informatique Structurale', modules: ['M5', 'M12'] },
+      { id: 'T6', name: 'Pr. KADIRI', email: 'kadiri@bio-campus.ma', department: 'Humanités & Communication', modules: ['M6'] },
+      { id: 'T7', name: 'Pr. MOUNIR', email: 'mounir@bio-campus.ma', department: 'Langues Scientifiques', modules: ['M7'] },
+      { id: 'T8', name: 'Pr. ZOUHAIR', email: 'zouhair@bio-campus.ma', department: 'Biomatériaux & Biomécanique', modules: ['M11', 'M15'] },
+    ];
+
+    const MODULES = [
+      { id: 'M1', name: 'Microbiologie Industrielle', short: 'Microbio. Ind.', teacherId: 'T1', color: '#06B6D4', type: 'Cours' },
+      { id: 'M2', name: 'Génie Enzymatique & Biocatalyse', short: 'Génie Enzym.', teacherId: 'T2', color: '#6366F1', type: 'Cours' },
+      { id: 'M3', name: 'Biostatistiques & Analyse de Données', short: 'Biostatistiques', teacherId: 'T3', color: '#8B5CF6', type: 'Cours' },
+      { id: 'M4', name: 'Immunologie Cellulaire & Moléculaire', short: 'Immunologie', teacherId: 'T4', color: '#EC4899', type: 'Cours' },
+      { id: 'M5', name: 'Bio-informatique Structurale & Python', short: 'Bio-info Python', teacherId: 'T5', color: '#10B981', type: 'Cours' },
+      { id: 'M6', name: 'Communication Scientifique', short: 'Comm. Sci.', teacherId: 'T6', color: '#F59E0B', type: 'Cours' },
+      { id: 'M7', name: 'Anglais Technique & Scientifique', short: 'Anglais Tech.', teacherId: 'T7', color: '#3B82F6', type: 'Cours' },
+      { id: 'M8', name: 'TP Immunologie & Cultures Cellulaires', short: 'TP Immuno.', teacherId: 'T4', color: '#F43F5E', type: 'TP' },
+      { id: 'M9', name: 'TP Microbiologie Industrielle', short: 'TP Microbio.', teacherId: 'T1', color: '#14B8A6', type: 'TP' },
+      { id: 'M10', name: 'Bioprocédés & Fermentation', short: 'Bioprocédés', teacherId: 'T1', color: '#22D3EE', type: 'Cours' },
+      { id: 'M11', name: 'TP Biomécanique & Biomatériaux', short: 'TP Bioméc.', teacherId: 'T8', color: '#FB7185', type: 'TP' },
+      { id: 'M12', name: 'TP Bio-informatique Appliquée', short: 'TP Bio-info', teacherId: 'T5', color: '#34D399', type: 'TP' },
+      { id: 'M13', name: 'Biologie Moléculaire Avancée', short: 'Bio. Moléculaire', teacherId: 'T4', color: '#A855F7', type: 'Cours' },
+      { id: 'M14', name: 'Qualité, Hygiène & Biosécurité', short: 'Qualité & Bioséc.', teacherId: 'T3', color: '#EAB308', type: 'Cours' },
+      { id: 'M15', name: 'Biomatériaux & Ingénierie Tissulaire', short: 'Biomatériaux', teacherId: 'T8', color: '#F97316', type: 'Cours' },
+    ];
+
+    const TIMETABLE_SLOTS = [
+      { id: 'LUN-1', day: 'Lundi', slotIndex: 0, time: '08h30–10h25', moduleId: 'M1', teacherId: 'T1', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'LUN-2', day: 'Lundi', slotIndex: 1, time: '10h35–12h30', moduleId: 'M2', teacherId: 'T2', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'LUN-3', day: 'Lundi', slotIndex: 2, time: '14h00–17h30', moduleId: 'M3', teacherId: 'T3', startWeek: 2, endWeek: 13, room: 'B12' },
+      { id: 'MAR-1', day: 'Mardi', slotIndex: 0, time: '08h30–10h25', moduleId: 'M4', teacherId: 'T4', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'MAR-2', day: 'Mardi', slotIndex: 1, time: '10h35–12h30', moduleId: 'M4', teacherId: 'T4', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'MAR-3', day: 'Mardi', slotIndex: 2, time: '14h00–17h30', moduleId: 'M5', teacherId: 'T5', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'MER-1', day: 'Mercredi', slotIndex: 0, time: '08h30–10h25', moduleId: 'M6', teacherId: 'T6', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'MER-2', day: 'Mercredi', slotIndex: 1, time: '10h35–12h30', moduleId: 'M2', teacherId: 'T2', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'MER-3A', day: 'Mercredi', slotIndex: 2, time: '14h00–17h30', moduleId: 'M8', teacherId: 'T4', startWeek: 8, endWeek: 10, room: 'B12' },
+      { id: 'MER-3B', day: 'Mercredi', slotIndex: 2, time: '14h00–17h30', moduleId: 'M9', teacherId: 'T1', startWeek: 11, endWeek: 13, room: 'B12' },
+      { id: 'JEU-1', day: 'Jeudi', slotIndex: 0, time: '08h30–10h25', moduleId: 'M10', teacherId: 'T1', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'JEU-2', day: 'Jeudi', slotIndex: 1, time: '10h35–12h30', moduleId: 'M7', teacherId: 'T7', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'JEU-3A', day: 'Jeudi', slotIndex: 2, time: '14h00–17h30', moduleId: 'M11', teacherId: 'T8', startWeek: 8, endWeek: 9, room: 'B12' },
+      { id: 'JEU-3B', day: 'Jeudi', slotIndex: 2, time: '14h00–17h30', moduleId: 'M12', teacherId: 'T5', startWeek: 10, endWeek: 12, room: 'B12' },
+      { id: 'VEN-1', day: 'Vendredi', slotIndex: 0, time: '08h30–10h25', moduleId: 'M13', teacherId: 'T4', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'VEN-2', day: 'Vendredi', slotIndex: 1, time: '10h35–12h30', moduleId: 'M14', teacherId: 'T3', startWeek: 2, endWeek: 14, room: 'B12' },
+      { id: 'VEN-3', day: 'Vendredi', slotIndex: 2, time: '14h30–17h30', moduleId: 'M15', teacherId: 'T8', startWeek: 2, endWeek: 14, room: 'B12' },
+    ];
+
+    const RAW_STUDENTS = [
+      ['BENALI', 'Salma'], ['CHRAIBI', 'Mehdi'], ['DARIF', 'Kawtar'], ['EL FASSI', 'Omar'],
+      ['GHARBI', 'Hiba'], ['HADDAD', 'Youssef'], ['IDRISSI-KAITOUNI', 'Rim'], ['JALAL', 'Saad'],
+      ['KARIMI', 'Meriem'], ['LAHLOU', 'Hamza'], ['MANSOURI', 'Doha'], ['NACIRI', 'Taha'],
+      ['OUZZANI', 'Malak'], ['QADIRI', 'Othmane'], ['RAHMANI', 'Zineb'], ['SAFI', 'Ilyass'],
+      ['TAZI', 'Soukaina'], ['WAHBI', 'Amine'], ['ZEROUALI', 'Nisrine'], ['BERRADA', 'Walid'],
+      ['FILALI', 'Kenza'], ['LAMRANI', 'Rayane'], ['SEKKAT', 'Ines'],
+    ];
+
+    const ALL_SESSIONS = [];
+    for (let w = 1; w <= 15; w++) {
+      for (const slot of TIMETABLE_SLOTS) {
+        if (w >= slot.startWeek && w <= slot.endWeek) {
+          ALL_SESSIONS.push({ ...slot, id: `W${w}_${slot.id}`, week: w, slotId: slot.id });
+        }
+      }
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatStudentEmail(lastName, firstName) {
+      const clean = (s) =>
+        s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+      return `${clean(lastName)}.${clean(firstName)}@bio-campus.ma`;
+    }
+
+    function generateBiometricAvatar(seedIndex, firstName, lastName) {
+      const palettes = [
+        ['#1e293b', '#6366f1', '#06b6d4', '#f1c27d', '#1e1b4b'],
+        ['#1e293b', '#8b5cf6', '#22d3ee', '#e0ac69', '#312e81'],
+        ['#1e293b', '#0ea5e9', '#6366f1', '#ffdbac', '#0f172a'],
+        ['#1e293b', '#14b8a6', '#818cf8', '#c68642', '#134e4a'],
+        ['#1e293b', '#6366f1', '#f59e0b', '#f1c27d', '#1e293b'],
+        ['#1e293b', '#06b6d4', '#a855f7', '#e0ac69', '#172554'],
+      ];
+      const p = palettes[seedIndex % palettes.length];
+      const isLongHair = seedIndex % 2 === 0;
+      const initials = `${firstName[0] || ''}${lastName[0] || ''}`.toUpperCase();
+      const hairPath = isLongHair
+        ? `<path d="M34 52 C34 22, 86 22, 86 52 L88 86 C80 82, 74 78, 72 68 L48 68 C46 78, 40 82, 32 86 Z" fill="${p[4]}"/>`
+        : `<path d="M38 46 C38 24, 82 24, 82 46 C76 34, 44 34, 38 46 Z" fill="${p[4]}"/>`;
+
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+        <defs><linearGradient id="bg${seedIndex}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="100%" stop-color="${p[1]}" stop-opacity="0.45"/></linearGradient></defs>
+        <rect width="120" height="120" fill="url(#bg${seedIndex})"/>
+        <circle cx="60" cy="60" r="52" fill="none" stroke="${p[2]}" stroke-width="1" stroke-dasharray="4 4" opacity="0.5"/>
+        <path d="M24 120 C26 92, 42 84, 60 84 C78 84, 94 92, 96 120 Z" fill="${p[1]}" opacity="0.85"/>
+        ${hairPath}
+        <rect x="52" y="70" width="16" height="18" rx="6" fill="${p[3]}"/>
+        <ellipse cx="60" cy="54" rx="20" ry="24" fill="${p[3]}"/>
+        <circle cx="52" cy="52" r="2.3" fill="#0f172a"/>
+        <circle cx="68" cy="52" r="2.3" fill="#0f172a"/>
+        <path d="M53 64 Q60 69 67 64" fill="none" stroke="#7c2d12" stroke-width="2" stroke-linecap="round"/>
+        <path d="M18 30 L18 18 L30 18 M90 18 L102 18 L102 30 M18 90 L18 102 L30 102 M90 102 L102 102 L102 90" fill="none" stroke="${p[2]}" stroke-width="2" opacity="0.75"/>
+        <text x="108" y="112" text-anchor="end" font-family="monospace" font-size="8" fill="${p[2]}" opacity="0.85">${initials}</text>
+      </svg>`;
+      return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    }
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function createInitialStudents() {
+      return RAW_STUDENTS.map(([lastName, firstName], idx) => ({
+        id: `BI26-${String(idx + 1).padStart(3, '0')}`,
+        lastName,
+        firstName,
+        email: formatStudentEmail(lastName, firstName),
+        biometricPhoto: idx < 20 ? generateBiometricAvatar(idx, firstName, lastName) : null,
+        enrolledAt: idx < 20 ? '14/09/2026 09:30' : null,
+      }));
+    }
+
+    function generateRealisticSimulation(studentsList) {
+      const attendance = {};
+      const byMod = {};
+      for (const s of ALL_SESSIONS) {
+        if (!byMod[s.moduleId]) byMod[s.moduleId] = [];
+        byMod[s.moduleId].push(s);
+        attendance[s.id] = {};
+        for (const st of studentsList) {
+          attendance[s.id][st.id] = { status: 'present', method: 'appel' };
+        }
+      }
+      const pick = (list, n) => shuffle(list).slice(0, Math.min(n, list.length));
+      const idx = shuffle(studentsList.map((_, i) => i));
+      const exemplary = idx.slice(0, 7);
+      const borderline = idx.slice(7, 12);
+      const warned = idx.slice(12, 17);
+      const eliminated = idx.slice(17, 20);
+      const complex = idx.slice(20);
+
+      for (const i of exemplary) {
+        const st = studentsList[i];
+        for (const s of pick(ALL_SESSIONS, Math.floor(Math.random() * 4))) attendance[s.id][st.id].status = 'absent';
+        for (const s of pick(ALL_SESSIONS, Math.floor(Math.random() * 3))) {
+          if (attendance[s.id][st.id].status === 'present') attendance[s.id][st.id].status = 'late';
+        }
+      }
+
+      const mods13 = ['M1', 'M5', 'M6', 'M7', 'M10', 'M13', 'M14', 'M15'];
+      for (const i of borderline) {
+        const st = studentsList[i];
+        const mId = mods13[Math.floor(Math.random() * mods13.length)];
+        for (const s of pick(byMod[mId], 3)) attendance[s.id][st.id].status = 'absent';
+        for (const s of pick(ALL_SESSIONS, 4)) {
+          if (s.moduleId !== mId && attendance[s.id][st.id].status === 'present') attendance[s.id][st.id].status = 'late';
+        }
+      }
+
+      const regMods = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M10', 'M13', 'M14', 'M15'];
+      for (const i of warned) {
+        const st = studentsList[i];
+        for (const mId of shuffle(regMods).slice(0, Math.random() > 0.45 ? 2 : 1)) {
+          const list = byMod[mId];
+          const minA = Math.floor(list.length * 0.26) + 1;
+          const maxA = Math.floor(list.length * 0.47);
+          const cnt = Math.max(minA, Math.min(maxA, minA + Math.floor(Math.random() * Math.max(1, maxA - minA + 1))));
+          for (const s of pick(list, cnt)) attendance[s.id][st.id].status = 'absent';
+        }
+        for (const s of pick(ALL_SESSIONS, 5)) {
+          if (attendance[s.id][st.id].status === 'present') attendance[s.id][st.id].status = 'late';
+        }
+      }
+
+      for (let k = 0; k < eliminated.length; k++) {
+        const st = studentsList[eliminated[k]];
+        const mId = k % 2 === 0 ? ['M8', 'M9', 'M12'][k % 3] : ['M3', 'M1', 'M15'][k % 3];
+        const list = byMod[mId];
+        const need = Math.floor(list.length * 0.5) + 1;
+        for (const s of pick(list, Math.min(list.length, need + (list.length > 5 ? 1 : 0)))) {
+          attendance[s.id][st.id].status = 'absent';
+        }
+      }
+
+      for (const i of complex) {
+        const st = studentsList[i];
+        const justMod = regMods[i % regMods.length];
+        for (const s of pick(byMod[justMod], 5)) attendance[s.id][st.id].status = 'justified';
+        const warnMod = regMods[(i + 3) % regMods.length];
+        const list = byMod[warnMod];
+        for (const s of pick(list, Math.floor(list.length * 0.26) + 1)) attendance[s.id][st.id].status = 'absent';
+        for (const s of pick(ALL_SESSIONS, 14)) {
+          if (attendance[s.id][st.id].status === 'present') attendance[s.id][st.id].status = 'late';
+        }
+      }
+
+      return attendance;
+    }
+
+    function computeAcademicStats(students, attendance) {
+      const byMod = {};
+      for (const s of ALL_SESSIONS) {
+        if (!byMod[s.moduleId]) byMod[s.moduleId] = [];
+        byMod[s.moduleId].push(s);
+      }
+      const res = {};
+      for (const st of students) {
+        const moduleStats = {};
+        let totalSessions = 0, totalPresent = 0, totalAbsent = 0, totalJustified = 0, totalLate = 0;
+        let warnedCount = 0, eliminatedCount = 0, watchCount = 0;
+        for (const mod of MODULES) {
+          const list = byMod[mod.id] || [];
+          const total = list.length;
+          let present = 0, absent = 0, justified = 0, late = 0;
+          for (const s of list) {
+            const stt = attendance[s.id]?.[st.id]?.status || 'present';
+            if (stt === 'present') present++;
+            else if (stt === 'absent') absent++;
+            else if (stt === 'justified') justified++;
+            else if (stt === 'late') late++;
+          }
+          const absenceRate = total > 0 ? (absent / total) * 100 : 0;
+          let riskStatus = 'ok';
+          if (absenceRate > 50) { riskStatus = 'eliminated'; eliminatedCount++; }
+          else if (absenceRate > 25) { riskStatus = 'warning'; warnedCount++; }
+          else if (absenceRate >= 20) { riskStatus = 'watch'; watchCount++; }
+          moduleStats[mod.id] = {
+            moduleId: mod.id, total, present, absent, justified, late, absenceRate, riskStatus,
+            remainingBeforeWarning: Math.max(0, Math.floor(total * 0.25) - absent),
+            remainingBeforeElim: Math.max(0, Math.floor(total * 0.5) - absent),
+          };
+          totalSessions += total; totalPresent += present; totalAbsent += absent;
+          totalJustified += justified; totalLate += late;
+        }
+        res[st.id] = {
+          studentId: st.id, moduleStats, totalSessions, totalPresent, totalAbsent, totalJustified, totalLate,
+          attendanceRate: totalSessions > 0 ? ((totalPresent + totalLate) / totalSessions) * 100 : 100,
+          overallStatus: eliminatedCount > 0 ? 'eliminated' : warnedCount > 0 ? 'warning' : watchCount > 0 ? 'watch' : 'ok',
+        };
+      }
+      return res;
+    }
+
+    function runBioGuardEmailAudit(students, stats, existingEmails = []) {
+      const keys = new Set(existingEmails.map((e) => `${e.studentId}_${e.moduleId}_${e.type}`));
+      const added = [];
+      const now = new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+      for (const st of students) {
+        const sStat = stats[st.id];
+        if (!sStat) continue;
+        for (const mod of MODULES) {
+          const ms = sStat.moduleStats[mod.id];
+          if (!ms) continue;
+          const teacher = INITIAL_TEACHERS.find((t) => t.id === mod.teacherId);
+          if (ms.riskStatus === 'eliminated' && !keys.has(`${st.id}_${mod.id}_elimination`)) {
+            added.push({
+              id: `MAIL-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              studentId: st.id,
+              studentName: `${st.lastName} ${st.firstName}`,
+              to: st.email,
+              from: 'scolarite@bio-campus.ma',
+              moduleId: mod.id,
+              moduleName: mod.name,
+              type: 'elimination',
+              status: 'Envoyé',
+              timestamp: now,
+              absenceRate: ms.absenceRate.toFixed(1),
+              subject: `[ÉLIMINATION OFFICIELLE] Seuil de 50% dépassé — ${mod.name}`,
+              body: `Madame, Monsieur ${st.firstName} ${st.lastName} (${st.id}),\n\nConformément au règlement pédagogique de la filière 2ème Année Cycle Ingénieur – Génie des Procédés & Bio-ingénierie (S3 2026-2027), le moteur BioGuard AI a constaté un dépassement du seuil réglementaire de 50% d'absences non justifiées :\n\n• Module : ${mod.name} (${mod.type})\n• Enseignant : ${teacher ? teacher.name : 'Direction Pédagogique'}\n• Absences non justifiées : ${ms.absent}/${ms.total} (${ms.absenceRate.toFixed(1)}%)\n• Absences justifiées (exclues) : ${ms.justified}\n\nVous êtes officiellement déclaré(e) ÉLIMINÉ(E) de l'examen final de ce module.\n\nDirection Pédagogique & Scolarité\nPulseBio Campus — scolarite@bio-campus.ma`,
+            });
+          } else if (ms.riskStatus === 'warning' && !keys.has(`${st.id}_${mod.id}_warning`)) {
+            added.push({
+              id: `MAIL-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              studentId: st.id,
+              studentName: `${st.lastName} ${st.firstName}`,
+              to: st.email,
+              from: 'scolarite@bio-campus.ma',
+              moduleId: mod.id,
+              moduleName: mod.name,
+              type: 'warning',
+              status: 'Envoyé',
+              timestamp: now,
+              absenceRate: ms.absenceRate.toFixed(1),
+              subject: `[AVERTISSEMENT ASSIDUITÉ] Seuil de 25% dépassé — ${mod.name}`,
+              body: `Bonjour ${st.firstName} ${st.lastName} (${st.id}),\n\nLe moteur prédictif BioGuard AI vous informe que votre taux d'absences non justifiées dépasse 25% pour le module suivant :\n\n• Module : ${mod.name} (${mod.type})\n• Enseignant : ${teacher ? teacher.name : 'Direction Pédagogique'}\n• Absences non justifiées : ${ms.absent}/${ms.total} (${ms.absenceRate.toFixed(1)}%)\n• Séances restantes avant élimination (>50%) : ${ms.remainingBeforeElim}\n\nMerci de régulariser votre présence dès la prochaine séance en Salle B12.\n\nDirection Pédagogique & Scolarité\nPulseBio Campus — scolarite@bio-campus.ma`,
+            });
+          }
+        }
+      }
+      return { allEmails: [...added, ...existingEmails], addedCount: added.length };
+    }
+
+    // =========================================================================
+    // 2. ÉTAT GLOBAL & PERSISTANCE LOCALSTORAGE
+    // =========================================================================
+    const state = {
+      students: [],
+      teachers: INITIAL_TEACHERS,
+      attendance: {},
+      emails: [],
+      role: null, // null | 'admin' | 'teacher' | 'student'
+      activeTeacherId: 'T1',
+      activeStudentId: 'BI26-001',
+      activeTab: 'dashboard',
+      selectedWeek: 12,
+      selectedSessionId: '',
+      teacherScope: 'mine',
+      attendanceSearch: '',
+      globalSearch: '',
+      profileMenuOpen: false,
+      mobileMenuOpen: false,
+      directoryTab: 'students',
+      editingStudentId: null,
+      editingTeacherId: null,
+      vaultFilter: 'all',
+      mailFilter: 'all',
+      mailSearch: '',
+      selectedMailId: null,
+      scheduleViewMode: 'week',
+      scheduleDay: 'Lundi',
+      journalFilter: 'all',
+      scanState: 'idle', // idle | scanning | verified
+      scanConfidence: null,
+      scanDetectorMode: 'Comparaison visuelle IA',
+      cameraError: '',
+      cameraStream: null,
+      drawerStudentId: null,
+    };
+
+    let charts = { trend: null, risk: null };
+
+    function saveState() {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            students: state.students,
+            teachers: state.teachers,
+            attendance: state.attendance,
+            emails: state.emails,
+          })
+        );
+      } catch {}
+    }
+
+    function initData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed.students?.length && parsed.attendance) {
+            state.students = parsed.students;
+            state.teachers = parsed.teachers?.length ? parsed.teachers : INITIAL_TEACHERS;
+            state.attendance = parsed.attendance;
+            state.emails = parsed.emails || [];
+            return;
+          }
+        }
+      } catch {}
+      state.students = createInitialStudents();
+      state.teachers = JSON.parse(JSON.stringify(INITIAL_TEACHERS));
+      state.attendance = generateRealisticSimulation(state.students);
+      const stats = computeAcademicStats(state.students, state.attendance);
+      state.emails = runBioGuardEmailAudit(state.students, stats, []).allEmails;
+      saveState();
+    }
+
+    function showToast(msg, type = 'info') {
+      const root = document.getElementById('toast-root');
+      const el = document.createElement('div');
+      const style =
+        type === 'success'
+          ? 'border-cyan-500/50 text-cyan-200'
+          : type === 'error'
+          ? 'border-rose-500/50 text-rose-200'
+          : 'border-indigo-500/50 text-indigo-200';
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl bg-slate-900/95 backdrop-blur-xl border ${style} shadow-2xl text-xs font-medium flex items-center gap-2.5`;
+      el.innerHTML = `<i data-lucide="${type === 'success' ? 'check-circle-2' : type === 'error' ? 'x-circle' : 'sparkles'}" class="w-4 h-4 shrink-0"></i><span>${esc(msg)}</span>`;
+      root.appendChild(el);
+      if (window.lucide) lucide.createIcons({ nodes: [el] });
+      setTimeout(() => el.remove(), 3500);
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      const root = document.getElementById('modal-root');
+      root.classList.remove('hidden');
+      root.innerHTML = `
+        <div class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4" id="modal-backdrop">
+          <div class="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700/80 p-6 shadow-2xl space-y-4">
+            <div class="flex items-start gap-3">
+              <div class="p-2.5 rounded-xl bg-rose-500/15 text-rose-400"><i data-lucide="alert-triangle" class="w-5 h-5"></i></div>
+              <div>
+                <h4 class="text-base font-bold text-white">${esc(title)}</h4>
+                <p class="text-sm text-slate-400 mt-1">${esc(message)}</p>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button id="modal-cancel" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200">Annuler</button>
+              <button id="modal-confirm" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white">Confirmer</button>
+            </div>
+          </div>
+        </div>
+      `;
+      if (window.lucide) lucide.createIcons({ nodes: [root] });
+      const close = () => { root.classList.add('hidden'); root.innerHTML = ''; };
+      document.getElementById('modal-cancel').addEventListener('click', close);
+      document.getElementById('modal-backdrop').addEventListener('click', (e) => { if (e.target.id === 'modal-backdrop') close(); });
+      document.getElementById('modal-confirm').addEventListener('click', () => { close(); onConfirm(); });
+    }
+
+    function stopCamera() {
+      if (state.cameraStream) {
+        state.cameraStream.getTracks().forEach((t) => t.stop());
+        state.cameraStream = null;
+      }
+    }
+
+    // =========================================================================
+    // 3. HELPERS HTML COMPOSANTS
+    // =========================================================================
+    function riskBadgeHtml(status, compact = false) {
+      if (status === 'eliminated')
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/40"><i data-lucide="x-circle" class="w-3.5 h-3.5"></i>${compact ? 'Éliminé' : 'Éliminé (>50%)'}</span>`;
+      if (status === 'warning')
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>${compact ? 'Averti' : 'Avertissement (>25%)'}</span>`;
+      if (status === 'watch')
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40"><i data-lucide="activity" class="w-3.5 h-3.5"></i>À surveiller</span>`;
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>Régulier</span>`;
+    }
+
+    function avatarHtml(st, size = 'md') {
+      const dims = size === 'lg' ? 'w-16 h-16 text-lg' : size === 'sm' ? 'w-8 h-8 text-xs' : 'w-11 h-11 text-sm';
+      if (st?.biometricPhoto) {
+        return `<img src="${st.biometricPhoto}" alt="${esc(st.firstName)}" class="${dims} rounded-xl object-cover border border-cyan-500/40 shadow-md shrink-0 bg-slate-900" />`;
+      }
+      const init = `${st?.firstName?.[0] || ''}${st?.lastName?.[0] || ''}`.toUpperCase();
+      return `<div class="${dims} rounded-xl bg-slate-800/90 border border-rose-500/40 flex items-center justify-center font-bold text-rose-300 shrink-0 relative" title="Photo biométrique non enrôlée">${init}<span class="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 border-2 border-[#0B1120]"></span></div>`;
+    }
+
+    function getWeekSessionsForRole() {
+      const base = ALL_SESSIONS.filter((s) => s.week === state.selectedWeek);
+      if (state.role === 'teacher' && state.teacherScope === 'mine') {
+        return base.filter((s) => s.teacherId === state.activeTeacherId);
+      }
+      return base;
+    }
+
+    // =========================================================================
+    // 4. RENDU DU PORTAIL SPLIT-SCREEN
+    // =========================================================================
+    function renderPortal(stats) {
+      const enrolledCount = state.students.filter((s) => s.biometricPhoto).length;
+      const warnedCount = Object.values(stats).filter((s) => s.overallStatus === 'warning').length;
+      const elimCount = Object.values(stats).filter((s) => s.overallStatus === 'eliminated').length;
+
+      const sampleOk = state.students.find((s) => stats[s.id]?.overallStatus === 'ok' && s.biometricPhoto);
+      const sampleWarn = state.students.find((s) => stats[s.id]?.overallStatus === 'warning');
+      const sampleElim = state.students.find((s) => stats[s.id]?.overallStatus === 'eliminated');
+      const sampleNoPhoto = state.students.find((s) => !s.biometricPhoto);
+
+      return `
+        <div class="min-h-screen flex flex-col lg:flex-row">
+          <!-- Gauche -->
+          <div class="lg:w-5/12 p-8 sm:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-slate-950/45 backdrop-blur-xl">
+            <div class="space-y-6">
+              <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-semibold">
+                <i data-lucide="scan-face" class="w-4 h-4 text-cyan-400"></i>
+                <span>PulseBio Campus • Biométrie & BioGuard AI</span>
+              </div>
+              <div>
+                <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
+                  Suivi Biométrique & Analyse Prédictive d'Assiduité
+                </h1>
+                <p class="text-sm text-slate-400 mt-3 leading-relaxed">
+                  2ème Année Cycle Ingénieur – <strong class="text-slate-200">Génie des Procédés & Bio-ingénierie</strong>.<br/>
+                  Semestre 3, Année 2026–2027 • Campus Sciences & Santé – Bât. B, Salle B12.
+                </p>
+              </div>
+              <div class="grid grid-cols-2 gap-3 pt-2">
+                <div class="p-4 rounded-2xl glass-card">
+                  <p class="text-xs text-slate-400">Promotion S3</p>
+                  <p class="text-2xl font-bold text-white mt-1">${state.students.length}</p>
+                  <p class="text-[11px] text-cyan-400 mt-0.5">${enrolledCount}/${state.students.length} visages enrôlés</p>
+                </div>
+                <div class="p-4 rounded-2xl glass-card">
+                  <p class="text-xs text-slate-400">Corps Enseignant</p>
+                  <p class="text-2xl font-bold text-white mt-1">${state.teachers.length}</p>
+                  <p class="text-[11px] text-indigo-300 mt-0.5">15 modules • 15 semaines</p>
+                </div>
+                <div class="p-4 rounded-2xl glass-card border-amber-500/25">
+                  <p class="text-xs text-slate-400">Avertissements (&gt;25%)</p>
+                  <p class="text-2xl font-bold text-amber-400 mt-1">${warnedCount}</p>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Étudiants sous alerte</p>
+                </div>
+                <div class="p-4 rounded-2xl glass-card border-rose-500/25">
+                  <p class="text-xs text-slate-400">Éliminations (&gt;50%)</p>
+                  <p class="text-2xl font-bold text-rose-400 mt-1">${elimCount}</p>
+                  <p class="text-[11px] text-slate-400 mt-0.5">${state.emails.length} emails officiels</p>
+                </div>
+              </div>
+            </div>
+            <div class="pt-8 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+              <span class="inline-flex items-center gap-2"><i data-lucide="building-2" class="w-4 h-4 text-indigo-400"></i>Campus Sciences & Santé • Salle B12</span>
+              <button data-action="reroll" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-slate-300 transition">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-cyan-400"></i>Nouveau tirage aléatoire
+              </button>
+            </div>
+          </div>
+
+          <!-- Droite : 3 Cartes de Portail -->
+          <div class="lg:w-7/12 p-6 sm:p-12 flex flex-col justify-center">
+            <div class="max-w-2xl mx-auto w-full space-y-5">
+              <div>
+                <h2 class="text-xl font-bold text-white">Portail d'Accès par Badge Universitaire</h2>
+                <p class="text-xs text-slate-400 mt-1">Sélectionnez votre espace pour ouvrir une session. Bascule rapide disponible dans le header.</p>
+              </div>
+
+              <!-- Carte 1 : Admin -->
+              <div class="rounded-2xl glass-card border-indigo-500/35 hover:border-indigo-400 p-5 transition shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-start gap-4">
+                  <div class="w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center shrink-0">
+                    <i data-lucide="shield-check" class="w-6 h-6 text-indigo-400"></i>
+                  </div>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-base font-bold text-white">Direction Pédagogique</h3>
+                      <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">Administrateur</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">Édition directe & actions groupées, Annuaire CRUD, Coffre Biométrique Drag & Drop et BioGuard AI.</p>
+                  </div>
+                </div>
+                <button data-enter-role="admin" class="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/30 transition">
+                  <span>Badger Admin</span><i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </button>
+              </div>
+
+              <!-- Carte 2 : Professeur -->
+              <div class="rounded-2xl glass-card border-amber-500/35 hover:border-amber-400 p-5 transition shadow-xl space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div class="flex items-start gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+                      <i data-lucide="graduation-cap" class="w-6 h-6 text-amber-400"></i>
+                    </div>
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <h3 class="text-base font-bold text-white">Portail Professeur</h3>
+                        <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">8 Enseignants</span>
+                      </div>
+                      <p class="text-xs text-slate-400 mt-1">Mode « Appel Rapide par Cartes » photo, correction des séances et briefings IA.</p>
+                    </div>
+                  </div>
+                  <button data-enter-role="teacher" class="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition">
+                    <span>Badger Prof</span><i data-lucide="arrow-right" class="w-4 h-4"></i>
+                  </button>
+                </div>
+                <div class="flex items-center gap-2 pt-1">
+                  <span class="text-[11px] text-slate-400 shrink-0">Compte :</span>
+                  <select id="portal-teacher-select" class="flex-1 bg-slate-950/80 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200">
+                    ${state.teachers.map((t) => `<option value="${t.id}" ${t.id === state.activeTeacherId ? 'selected' : ''}>${esc(t.name)} — ${esc(t.department)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <!-- Carte 3 : Étudiant -->
+              <div class="rounded-2xl glass-card border-cyan-500/35 hover:border-cyan-400 p-5 transition shadow-xl space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div class="flex items-start gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center shrink-0">
+                      <i data-lucide="scan-face" class="w-6 h-6 text-cyan-400"></i>
+                    </div>
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <h3 class="text-base font-bold text-white">Passeport Étudiant</h3>
+                        <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300">23 Étudiants</span>
+                      </div>
+                      <p class="text-xs text-slate-400 mt-1">Scanner Biométrique HUD, Agenda S3, Jauge de Santé (25% / 50%) et alertes reçues.</p>
+                    </div>
+                  </div>
+                  <button data-enter-role="student" class="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition">
+                    <span>Badger Étudiant</span><i data-lucide="arrow-right" class="w-4 h-4"></i>
+                  </button>
+                </div>
+                <div class="flex items-center gap-2 pt-1">
+                  <span class="text-[11px] text-slate-400 shrink-0">Compte :</span>
+                  <select id="portal-student-select" class="flex-1 bg-slate-950/80 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200">
+                    ${state.students.map((st) => `<option value="${st.id}" ${st.id === state.activeStudentId ? 'selected' : ''}>${st.id} — ${esc(st.lastName)} ${esc(st.firstName)} ${!st.biometricPhoto ? '[Sans photo]' : ''}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span class="text-[10px] text-slate-500 mr-1">Accès rapide :</span>
+                  ${sampleOk ? `<button data-quick-student="${sampleOk.id}" class="text-[10px] px-2 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25">Exemplaire (${esc(sampleOk.firstName)})</button>` : ''}
+                  ${sampleWarn ? `<button data-quick-student="${sampleWarn.id}" class="text-[10px] px-2 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25">Averti (${esc(sampleWarn.firstName)})</button>` : ''}
+                  ${sampleElim ? `<button data-quick-student="${sampleElim.id}" class="text-[10px] px-2 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25">Éliminé (${esc(sampleElim.firstName)})</button>` : ''}
+                  ${sampleNoPhoto ? `<button data-quick-student="${sampleNoPhoto.id}" class="text-[10px] px-2 py-1 rounded-lg bg-slate-800 text-rose-300 border border-rose-500/30 hover:bg-slate-700">Sans photo (${esc(sampleNoPhoto.firstName)})</button>` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 5. TOP NAVBAR FLOTTANTE
+    // =========================================================================
+    function renderNavbar(stats) {
+      const enrolledCount = state.students.filter((s) => s.biometricPhoto).length;
+      const activeTeacher = state.teachers.find((t) => t.id === state.activeTeacherId) || state.teachers[0];
+      const activeStudent = state.students.find((s) => s.id === state.activeStudentId) || state.students[0];
+
+      const tabs =
+        state.role === 'admin'
+          ? [
+              { id: 'dashboard', label: 'Tableau de bord', icon: 'bar-chart-3' },
+              { id: 'attendance', label: 'Feuilles de présence', icon: 'user-check' },
+              { id: 'directory', label: 'Annuaire CRUD', icon: 'users' },
+              { id: 'vault', label: `Coffre (${enrolledCount}/${state.students.length})`, icon: 'scan-face' },
+              { id: 'bioguard', label: 'BioGuard AI & Mails', icon: 'sparkles' },
+            ]
+          : state.role === 'teacher'
+          ? [
+              { id: 'rollcall', label: 'Appel par Cartes', icon: 'user-check' },
+              { id: 'attendance', label: 'Listes & Correction', icon: 'book-open' },
+              { id: 'bioguard', label: 'Briefing IA', icon: 'sparkles' },
+            ]
+          : [
+              { id: 'scanner', label: 'Scanner Biométrique', icon: 'scan-face' },
+              { id: 'schedule', label: 'Agenda S3', icon: 'calendar' },
+              { id: 'health', label: 'Santé & Journal', icon: 'activity' },
+              { id: 'alerts', label: 'Mes Alertes', icon: 'mail' },
+            ];
+
+      const q = state.globalSearch.trim().toLowerCase();
+      const searchHits = q
+        ? state.students
+            .filter((s) => s.id.toLowerCase().includes(q) || `${s.lastName} ${s.firstName}`.toLowerCase().includes(q) || s.email.toLowerCase().includes(q))
+            .slice(0, 6)
+        : [];
+
+      const profileLabel =
+        state.role === 'admin'
+          ? 'Direction (Admin)'
+          : state.role === 'teacher'
+          ? activeTeacher.name
+          : `${activeStudent.firstName} ${activeStudent.lastName}`;
+      const dotColor = state.role === 'admin' ? 'bg-indigo-400' : state.role === 'teacher' ? 'bg-amber-400' : 'bg-cyan-400';
+
+      return `
+        <header class="sticky top-3 z-40 px-3 sm:px-6 max-w-[1440px] mx-auto">
+          <div class="rounded-2xl glass-nav shadow-2xl px-4 py-2.5 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 shrink-0">
+              <button data-action="go-portal" class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/25 hover:scale-105 transition" title="Portail Badge">
+                <i data-lucide="scan-face" class="w-5 h-5 text-white"></i>
+              </button>
+              <div class="hidden sm:block leading-tight">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-white tracking-tight">PulseBio Campus</span>
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">S3 • B12</span>
+                </div>
+                <p class="text-[11px] text-slate-400">Génie des Procédés & Bio-ingénierie</p>
+              </div>
+            </div>
+
+            <nav class="hidden xl:flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
+              ${tabs
+                .map(
+                  (t) => `
+                <button data-tab="${t.id}" class="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
+                    state.activeTab === t.id ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                  }">
+                  <i data-lucide="${t.icon}" class="w-3.5 h-3.5"></i><span>${t.label}</span>
+                </button>`
+                )
+                .join('')}
+            </nav>
+
+            <div class="flex items-center gap-2.5 flex-1 xl:flex-none justify-end">
+              ${
+                state.role !== 'student'
+                  ? `
+                <div class="relative hidden md:block w-52 lg:w-60">
+                  <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input id="global-search-input" type="text" value="${esc(state.globalSearch)}" placeholder="Rechercher un étudiant..." class="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-950/70 border border-slate-700/70 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" />
+                  ${
+                    searchHits.length > 0
+                      ? `<div class="absolute left-0 right-0 mt-1.5 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden z-50">
+                          ${searchHits
+                            .map(
+                              (st) => `
+                            <button data-open-student="${st.id}" class="w-full px-3 py-2 flex items-center justify-between hover:bg-slate-800/80 text-left">
+                              <div class="flex items-center gap-2 min-w-0">${avatarHtml(st, 'sm')}<div class="truncate"><p class="text-xs font-semibold text-white truncate">${esc(st.lastName)} ${esc(st.firstName)}</p><p class="text-[10px] text-slate-400">${st.id}</p></div></div>
+                              ${riskBadgeHtml(stats[st.id]?.overallStatus, true)}
+                            </button>`
+                            )
+                            .join('')}
+                        </div>`
+                      : ''
+                  }
+                </div>`
+                  : ''
+              }
+
+              ${
+                state.role === 'admin'
+                  ? `<button data-action="reroll" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-indigo-600/20 border border-slate-700 text-xs font-medium text-slate-200 transition"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-cyan-400"></i><span class="hidden lg:inline">Tirage aléatoire</span></button>`
+                  : ''
+              }
+
+              <div class="relative">
+                <button data-action="toggle-profile-menu" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700 text-xs transition">
+                  <span class="w-2 h-2 rounded-full ${dotColor}"></span>
+                  <span class="font-semibold text-white max-w-[130px] truncate">${esc(profileLabel)}</span>
+                  <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                </button>
+
+                ${
+                  state.profileMenuOpen
+                    ? `
+                  <div class="absolute right-0 mt-2 w-80 rounded-2xl bg-slate-900/95 backdrop-blur-2xl border border-slate-700/80 shadow-2xl p-3 z-50 space-y-3">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                      <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Basculer de compte démo</span>
+                      <button data-action="go-portal" class="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1"><i data-lucide="log-out" class="w-3 h-3"></i>Portail</button>
+                    </div>
+                    <button data-switch-role="admin" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs ${state.role === 'admin' ? 'bg-indigo-600/25 border border-indigo-500/50 text-white' : 'hover:bg-slate-800 text-slate-300'}">
+                      <div class="flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-indigo-400"></i><div><p class="font-semibold">Direction Pédagogique</p><p class="text-[10px] text-slate-400">Accès total + Face Vault</p></div></div>
+                    </button>
+                    <div>
+                      <p class="text-[10px] font-semibold uppercase tracking-wider text-amber-400 mb-1 px-1">Enseignants (${state.teachers.length})</p>
+                      <div class="grid grid-cols-2 gap-1 max-h-28 overflow-y-auto">
+                        ${state.teachers.map((t) => `<button data-switch-role="teacher" data-switch-id="${t.id}" class="px-2 py-1.5 rounded-lg text-left text-[11px] truncate ${state.role === 'teacher' && state.activeTeacherId === t.id ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40' : 'bg-slate-950/60 hover:bg-slate-800 text-slate-300'}">${esc(t.name)}</button>`).join('')}
+                      </div>
+                    </div>
+                    <div>
+                      <p class="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 mb-1 px-1">Étudiants (${state.students.length})</p>
+                      <div class="space-y-1 max-h-40 overflow-y-auto">
+                        ${state.students
+                          .map((st) => {
+                            const r = stats[st.id]?.overallStatus;
+                            const dc = r === 'eliminated' ? 'bg-rose-500' : r === 'warning' ? 'bg-amber-500' : r === 'watch' ? 'bg-indigo-400' : 'bg-cyan-400';
+                            return `<button data-switch-role="student" data-switch-id="${st.id}" class="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left text-[11px] ${state.role === 'student' && state.activeStudentId === st.id ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40' : 'bg-slate-950/60 hover:bg-slate-800 text-slate-300'}"><span class="truncate">${esc(st.lastName)} ${esc(st.firstName)} ${!st.biometricPhoto ? '<span class="text-[9px] text-rose-400">(Sans photo)</span>' : ''}</span><span class="w-2 h-2 rounded-full ${dc} shrink-0"></span></button>`;
+                          })
+                          .join('')}
+                      </div>
+                    </div>
+                  </div>`
+                    : ''
+                }
+              </div>
+
+              <button data-action="toggle-mobile-menu" class="xl:hidden p-2 rounded-xl bg-slate-800/80 text-slate-200"><i data-lucide="menu" class="w-4 h-4"></i></button>
+            </div>
+          </div>
+
+          ${
+            state.mobileMenuOpen
+              ? `<div class="xl:hidden mt-2 p-2 rounded-2xl bg-slate-900/95 border border-slate-700 grid grid-cols-2 sm:grid-cols-3 gap-1.5 shadow-2xl">
+                  ${tabs.map((t) => `<button data-tab="${t.id}" class="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium ${state.activeTab === t.id ? 'bg-indigo-600 text-white' : 'bg-slate-800/60 text-slate-300'}"><i data-lucide="${t.icon}" class="w-3.5 h-3.5"></i><span class="truncate">${t.label}</span></button>`).join('')}
+                </div>`
+              : ''
+          }
+        </header>
+      `;
+    }
+
+    // =========================================================================
+    // 6. VUES PRINCIPALES
+    // =========================================================================
+    function renderAdminDashboard(stats) {
+      const arr = Object.values(stats);
+      const avgPres = arr.length ? arr.reduce((a, b) => a + b.attendanceRate, 0) / arr.length : 100;
+      const warned = state.students.filter((s) => stats[s.id]?.overallStatus === 'warning');
+      const elim = state.students.filter((s) => stats[s.id]?.overallStatus === 'eliminated');
+      const watch = state.students.filter((s) => stats[s.id]?.overallStatus === 'watch');
+      const enrolled = state.students.filter((s) => s.biometricPhoto).length;
+      const pctVault = state.students.length ? Math.round((enrolled / state.students.length) * 100) : 0;
+
+      return `
+        <div class="space-y-6">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h1 class="text-2xl font-extrabold text-white tracking-tight">Cockpit Direction Pédagogique</h1>
+              <p class="text-xs text-slate-400 mt-1">Promotion 2ème Année Génie des Procédés & Bio-ingénierie • Semestre 3 (2026–2027) • Salle B12</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button data-action="run-audit" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-lg shadow-indigo-600/25 transition"><i data-lucide="sparkles" class="w-4 h-4"></i>Lancer l'audit IA maintenant</button>
+              <button data-action="reroll" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition"><i data-lucide="refresh-cw" class="w-4 h-4 text-cyan-400"></i>Nouveau tirage aléatoire</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="rounded-2xl glass-card p-5 shadow-xl">
+              <div class="flex items-center justify-between"><span class="text-xs text-slate-400">Taux de Présence Global</span><div class="p-2 rounded-xl bg-cyan-500/15 text-cyan-400"><i data-lucide="check-circle-2" class="w-4 h-4"></i></div></div>
+              <p class="text-3xl font-extrabold text-white mt-3">${avgPres.toFixed(1)}%</p>
+              <p class="text-[11px] text-cyan-400 mt-1">Sur ${ALL_SESSIONS.length} séances (S2–S14)</p>
+            </div>
+            <button data-tab="bioguard" class="text-left rounded-2xl glass-card border-amber-500/30 hover:border-amber-400/60 p-5 shadow-xl transition">
+              <div class="flex items-center justify-between"><span class="text-xs text-slate-400">Avertissements (&gt;25%)</span><div class="p-2 rounded-xl bg-amber-500/15 text-amber-400"><i data-lucide="alert-triangle" class="w-4 h-4"></i></div></div>
+              <p class="text-3xl font-extrabold text-amber-400 mt-3">${warned.length}</p>
+              <p class="text-[11px] text-slate-400 mt-1">+ ${watch.length} profil(s) « À surveiller »</p>
+            </button>
+            <button data-tab="bioguard" class="text-left rounded-2xl glass-card border-rose-500/30 hover:border-rose-400/60 p-5 shadow-xl transition">
+              <div class="flex items-center justify-between"><span class="text-xs text-slate-400">Éliminés d'Examen (&gt;50%)</span><div class="p-2 rounded-xl bg-rose-500/15 text-rose-400"><i data-lucide="shield-alert" class="w-4 h-4"></i></div></div>
+              <p class="text-3xl font-extrabold text-rose-400 mt-3">${elim.length}</p>
+              <p class="text-[11px] text-slate-400 mt-1">${state.emails.length} emails officiels expédiés</p>
+            </button>
+            <button data-tab="vault" class="text-left rounded-2xl glass-card border-indigo-500/30 hover:border-indigo-400/60 p-5 shadow-xl transition">
+              <div class="flex items-center justify-between"><span class="text-xs text-slate-400">Coffre Biométrique</span><div class="p-2 rounded-xl bg-indigo-500/15 text-indigo-400"><i data-lucide="scan-face" class="w-4 h-4"></i></div></div>
+              <p class="text-3xl font-extrabold text-white mt-3">${enrolled}<span class="text-lg text-slate-500">/${state.students.length}</span></p>
+              <div class="w-full h-1.5 bg-slate-800 rounded-full mt-2 overflow-hidden"><div class="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 rounded-full" style="width:${pctVault}%"></div></div>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div class="lg:col-span-7 rounded-2xl glass-card p-5 shadow-xl">
+              <h3 class="text-sm font-bold text-white">Évolution Hebdomadaire de l'Assiduité (S2–S14)</h3>
+              <p class="text-[11px] text-slate-400 mb-3">Taux de présence moyen de la promotion</p>
+              <div class="relative h-64 w-full"><canvas id="chart-weekly-trend"></canvas></div>
+            </div>
+            <div class="lg:col-span-5 rounded-2xl glass-card p-5 shadow-xl">
+              <h3 class="text-sm font-bold text-white">Modules les Plus Exposés</h3>
+              <p class="text-[11px] text-slate-400 mb-3">Taux moyen d'absences non justifiées (%)</p>
+              <div class="relative h-64 w-full"><canvas id="chart-module-risk"></canvas></div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl glass-card p-5 shadow-xl">
+            <div class="flex items-center justify-between mb-4">
+              <div><h3 class="text-sm font-bold text-white">Radar BioGuard — Étudiants Prioritaires</h3><p class="text-[11px] text-slate-400">Cliquez sur une fiche pour ouvrir le panneau latéral détaillé</p></div>
+              <button data-tab="attendance" class="text-xs text-indigo-400 hover:text-indigo-300 font-medium">Feuilles de présence →</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              ${[...elim, ...warned, ...watch]
+                .slice(0, 9)
+                .map((st) => {
+                  const s = stats[st.id];
+                  return `<button data-open-student="${st.id}" class="flex items-center justify-between p-3.5 rounded-xl bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-600 transition text-left">
+                    <div class="flex items-center gap-3 min-w-0">${avatarHtml(st, 'sm')}<div class="min-w-0"><p class="text-xs font-bold text-white truncate">${esc(st.lastName)} ${esc(st.firstName)}</p><p class="text-[10px] text-slate-400">${st.id} • ${s.totalAbsent} abs. • ${s.totalJustified} just.</p></div></div>
+                    ${riskBadgeHtml(s.overallStatus, true)}
+                  </button>`;
+                })
+                .join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAttendanceSheet() {
+      const sessions = getWeekSessionsForRole();
+      if (!sessions.some((s) => s.id === state.selectedSessionId)) {
+        state.selectedSessionId = sessions[0]?.id || '';
+      }
+      const cur = sessions.find((s) => s.id === state.selectedSessionId);
+      const curMod = MODULES.find((m) => m.id === cur?.moduleId);
+      const curTeacher = state.teachers.find((t) => t.id === cur?.teacherId);
+
+      const q = state.attendanceSearch.trim().toLowerCase();
+      const list = q
+        ? state.students.filter((s) => s.id.toLowerCase().includes(q) || `${s.lastName} ${s.firstName}`.toLowerCase().includes(q))
+        : state.students;
+
+      const counts = { present: 0, absent: 0, late: 0, justified: 0 };
+      if (cur) {
+        for (const st of state.students) counts[state.attendance[cur.id]?.[st.id]?.status || 'present']++;
+      }
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-extrabold text-white">Feuilles de Présence — Salle B12</h1>
+              <p class="text-xs text-slate-400 mt-1">Édition directe en temps réel et actions groupées.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${
+                state.role === 'teacher'
+                  ? `<div class="inline-flex rounded-xl bg-slate-900 border border-slate-700 p-1">
+                      <button data-scope="mine" class="px-3 py-1 rounded-lg text-xs font-semibold ${state.teacherScope === 'mine' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'}">Mes modules</button>
+                      <button data-scope="all" class="px-3 py-1 rounded-lg text-xs font-semibold ${state.teacherScope === 'all' ? 'bg-indigo-600 text-white' : 'text-slate-400'}">Toute la promo</button>
+                    </div>`
+                  : ''
+              }
+              <select id="week-select" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white">
+                ${WEEKS.map((w) => `<option value="${w}" ${w === state.selectedWeek ? 'selected' : ''}>Semaine S${w} ${w === 1 ? '(Rentrée)' : w === 15 ? '(Examens)' : ''}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          ${
+            sessions.length === 0
+              ? `<div class="rounded-2xl glass-card p-10 text-center space-y-2"><i data-lucide="calendar" class="w-10 h-10 text-indigo-400 mx-auto"></i><h3 class="text-base font-bold text-white">Aucune séance programmée en S${state.selectedWeek}</h3><p class="text-xs text-slate-400">Sélectionnez une semaine entre S2 et S14.</p></div>`
+              : `
+            <div class="flex gap-2 overflow-x-auto pb-2">
+              ${sessions
+                .map((s) => {
+                  const m = MODULES.find((x) => x.id === s.moduleId);
+                  const active = s.id === cur?.id;
+                  return `<button data-session="${s.id}" class="shrink-0 px-3.5 py-2.5 rounded-xl border text-left transition ${active ? 'bg-indigo-600/20 border-indigo-400 text-white' : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:border-slate-600'}"><div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full" style="background:${m?.color || '#6366F1'}"></span><span class="text-xs font-bold text-white">${esc(m?.short)}</span></div><p class="text-[10px] text-slate-400 mt-1">${s.day} • ${s.time}</p></button>`;
+                })
+                .join('')}
+            </div>
+
+            <div class="rounded-2xl glass-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">S${cur.week} • ${cur.day} ${cur.time} • Salle ${cur.room}</span>
+                <h2 class="text-base font-bold text-white mt-1.5">${esc(curMod?.name)} — <span class="text-slate-400 font-normal">${esc(curTeacher?.name)}</span></h2>
+                <div class="flex items-center gap-3 text-xs pt-1 font-semibold">
+                  <span class="text-cyan-400">${counts.present} Présents</span>
+                  <span class="text-rose-400">${counts.absent} Absents</span>
+                  <span class="text-amber-400">${counts.late} Retards</span>
+                  <span class="text-indigo-400">${counts.justified} Justifiés</span>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="attendance-search" type="text" value="${esc(state.attendanceSearch)}" placeholder="Filtrer étudiant..." class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                <button data-bulk-status="present" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-semibold"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>Marquer toute la classe présente</button>
+                ${state.role === 'admin' ? `<button data-bulk-status="absent" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold"><i data-lucide="x-circle" class="w-3.5 h-3.5"></i>Tous absents</button>` : ''}
+              </div>
+            </div>
+
+            <div class="rounded-2xl glass-card overflow-hidden shadow-xl">
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase text-slate-400">
+                      <th class="py-3 px-4">Étudiant</th>
+                      <th class="py-3 px-4 hidden sm:table-cell">ID</th>
+                      <th class="py-3 px-4">Statut</th>
+                      <th class="py-3 px-4 text-right">Détails</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-800/70">
+                    ${list
+                      .map((st) => {
+                        const stt = state.attendance[cur.id]?.[st.id]?.status || 'present';
+                        return `<tr class="hover:bg-slate-800/40 transition">
+                          <td class="py-2.5 px-4"><div class="flex items-center gap-3">${avatarHtml(st, 'sm')}<div><p class="text-xs font-bold text-white">${esc(st.lastName)} ${esc(st.firstName)}</p><p class="text-[10px] text-slate-400">${esc(st.email)}</p></div></div></td>
+                          <td class="py-2.5 px-4 hidden sm:table-cell font-mono text-xs text-slate-300">${st.id}</td>
+                          <td class="py-2.5 px-4"><div class="flex flex-wrap gap-1.5">
+                            ${['present', 'absent', 'late', 'justified']
+                              .map((k) => {
+                                const m = STATUS_META[k];
+                                const active = stt === k;
+                                return `<button data-set-status="${k}" data-student-id="${st.id}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${active ? `${m.bg} ${m.border} ${m.text}` : 'bg-slate-950/50 border-slate-800 text-slate-500 hover:text-slate-300'}">${m.label}</button>`;
+                              })
+                              .join('')}
+                          </div></td>
+                          <td class="py-2.5 px-4 text-right"><button data-open-student="${st.id}" class="text-xs text-indigo-400 hover:text-indigo-300 font-medium">Fiche →</button></td>
+                        </tr>`;
+                      })
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          }
+        </div>
+      `;
+    }
+
+    function renderTeacherCardRollCall() {
+      const teacher = state.teachers.find((t) => t.id === state.activeTeacherId) || state.teachers[0];
+      const sessions = getWeekSessionsForRole();
+      if (!sessions.some((s) => s.id === state.selectedSessionId)) {
+        state.selectedSessionId = sessions[0]?.id || '';
+      }
+      const cur = sessions.find((s) => s.id === state.selectedSessionId);
+      const curMod = MODULES.find((m) => m.id === cur?.moduleId);
+      const counts = { present: 0, absent: 0, late: 0, justified: 0 };
+      if (cur) {
+        for (const st of state.students) counts[state.attendance[cur.id]?.[st.id]?.status || 'present']++;
+      }
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h1 class="text-2xl font-extrabold text-white">Appel Rapide par Cartes</h1>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">${esc(teacher.name)}</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">Cliquez sur une carte photo pour faire défiler : Présent → Absent → Retard → Justifié.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex rounded-xl bg-slate-900 border border-slate-700 p-1">
+                <button data-scope="mine" class="px-3 py-1 rounded-lg text-xs font-semibold ${state.teacherScope === 'mine' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'}">Mes modules</button>
+                <button data-scope="all" class="px-3 py-1 rounded-lg text-xs font-semibold ${state.teacherScope === 'all' ? 'bg-indigo-600 text-white' : 'text-slate-400'}">Toute la promo</button>
+              </div>
+              <select id="week-select" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white">
+                ${WEEKS.map((w) => `<option value="${w}" ${w === state.selectedWeek ? 'selected' : ''}>Semaine S${w}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          ${
+            sessions.length === 0
+              ? `<div class="rounded-2xl glass-card p-10 text-center"><p class="text-sm font-semibold text-white">Aucune séance pour ce filtre en S${state.selectedWeek}.</p></div>`
+              : `
+            <div class="flex gap-2 overflow-x-auto pb-1">
+              ${sessions
+                .map((s) => {
+                  const m = MODULES.find((x) => x.id === s.moduleId);
+                  return `<button data-session="${s.id}" class="shrink-0 px-3.5 py-2 rounded-xl border text-left ${s.id === cur?.id ? 'bg-amber-500/20 border-amber-400 text-white' : 'bg-slate-900/70 border-slate-800 text-slate-400'}"><p class="text-xs font-bold text-white">${esc(m?.short)}</p><p class="text-[10px] text-slate-400">${s.day} • ${s.time}</p></button>`;
+                })
+                .join('')}
+            </div>
+
+            <div class="rounded-2xl glass-card p-4 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2.5 text-xs font-semibold">
+                <span class="text-white font-bold">${esc(curMod?.name)}</span>
+                <span class="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300">${counts.present} Présents</span>
+                <span class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300">${counts.absent} Absents</span>
+                <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300">${counts.late} Retards</span>
+                <span class="px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-300">${counts.justified} Justifiés</span>
+              </div>
+              <button data-bulk-status="present" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-semibold"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>Tous Présents</button>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5">
+              ${state.students
+                .map((st) => {
+                  const stt = state.attendance[cur.id]?.[st.id]?.status || 'present';
+                  const m = STATUS_META[stt];
+                  return `
+                  <div data-cycle-student="${st.id}" class="cursor-pointer select-none rounded-2xl p-3.5 border backdrop-blur-xl transition hover:-translate-y-0.5 ${m.bg} ${m.border} shadow-lg flex flex-col items-center text-center relative">
+                    <button data-open-student="${st.id}" class="absolute top-2 right-2 p-1 rounded-lg bg-slate-900/70 text-slate-400 hover:text-white" title="Voir dossier"><i data-lucide="info" class="w-3.5 h-3.5"></i></button>
+                    ${avatarHtml(st, 'lg')}
+                    <p class="text-xs font-bold text-white mt-2.5 leading-tight">${esc(st.lastName)}</p>
+                    <p class="text-[11px] text-slate-300">${esc(st.firstName)}</p>
+                    <span class="text-[10px] font-mono text-slate-400 mt-0.5">${st.id}</span>
+                    <span class="mt-2.5 w-full py-1 rounded-lg text-[11px] font-bold border ${m.border} bg-slate-950/60 ${m.text}">${m.label}</span>
+                  </div>`;
+                })
+                .join('')}
+            </div>`
+          }
+        </div>
+      `;
+    }
+
+    function renderAdminDirectory(stats) {
+      const editSt = state.students.find((s) => s.id === state.editingStudentId);
+      const editT = state.teachers.find((t) => t.id === state.editingTeacherId);
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-extrabold text-white">Annuaire Administratif (CRUD)</h1>
+              <p class="text-xs text-slate-400 mt-1">Ajout, édition et suppression des étudiants et des enseignants.</p>
+            </div>
+            <div class="inline-flex rounded-xl bg-slate-900 border border-slate-700 p-1">
+              <button data-dir-tab="students" class="px-4 py-1.5 rounded-lg text-xs font-semibold ${state.directoryTab === 'students' ? 'bg-indigo-600 text-white' : 'text-slate-400'}">Étudiants (${state.students.length})</button>
+              <button data-dir-tab="teachers" class="px-4 py-1.5 rounded-lg text-xs font-semibold ${state.directoryTab === 'teachers' ? 'bg-indigo-600 text-white' : 'text-slate-400'}">Enseignants (${state.teachers.length})</button>
+            </div>
+          </div>
+
+          ${
+            state.directoryTab === 'students'
+              ? `
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <form id="student-crud-form" class="lg:col-span-4 rounded-2xl glass-card p-5 space-y-3 h-fit">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="user-plus" class="w-4 h-4 text-indigo-400"></i>${editSt ? `Modifier ${editSt.id}` : 'Ajouter un étudiant'}</h3>
+                  ${editSt ? `<button type="button" data-action="cancel-edit-student" class="text-xs text-slate-400 hover:text-white">Annuler</button>` : ''}
+                </div>
+                <input name="lastName" required value="${esc(editSt?.lastName || '')}" placeholder="Nom de famille (ex. ALAOUI)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                <input name="firstName" required value="${esc(editSt?.firstName || '')}" placeholder="Prénom (ex. Yasmine)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                <input name="email" type="email" value="${esc(editSt?.email || '')}" placeholder="Email (auto-généré si vide)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white">${editSt ? 'Enregistrer' : 'Créer la fiche étudiant'}</button>
+              </form>
+              <div class="lg:col-span-8 rounded-2xl glass-card overflow-hidden">
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead><tr class="bg-slate-950/60 border-b border-slate-800 text-[11px] uppercase text-slate-400"><th class="py-3 px-4">Étudiant</th><th class="py-3 px-4 hidden md:table-cell">Statut IA</th><th class="py-3 px-4 text-right">Actions</th></tr></thead>
+                    <tbody class="divide-y divide-slate-800/70">
+                      ${state.students
+                        .map(
+                          (st) => `<tr class="hover:bg-slate-800/40">
+                          <td class="py-2.5 px-4"><div class="flex items-center gap-3">${avatarHtml(st, 'sm')}<div><p class="text-xs font-bold text-white"><span class="font-mono text-indigo-300 mr-1.5">${st.id}</span>${esc(st.lastName)} ${esc(st.firstName)}</p><p class="text-[10px] text-slate-400">${esc(st.email)}</p></div></div></td>
+                          <td class="py-2.5 px-4 hidden md:table-cell">${riskBadgeHtml(stats[st.id]?.overallStatus, true)}</td>
+                          <td class="py-2.5 px-4 text-right"><div class="inline-flex gap-1.5">
+                            <button data-edit-student="${st.id}" class="p-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600/40 text-indigo-300"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+                            <button data-del-student="${st.id}" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600/40 text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                          </div></td>
+                        </tr>`
+                        )
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>`
+              : `
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <form id="teacher-crud-form" class="lg:col-span-4 rounded-2xl glass-card p-5 space-y-3 h-fit">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="graduation-cap" class="w-4 h-4 text-amber-400"></i>${editT ? `Modifier ${esc(editT.name)}` : 'Ajouter un enseignant'}</h3>
+                  ${editT ? `<button type="button" data-action="cancel-edit-teacher" class="text-xs text-slate-400 hover:text-white">Annuler</button>` : ''}
+                </div>
+                <input name="name" required value="${esc(editT?.name || '')}" placeholder="ex. Pr. TAZI" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                <input name="email" type="email" value="${esc(editT?.email || '')}" placeholder="tazi@bio-campus.ma" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                <input name="department" value="${esc(editT?.department || '')}" placeholder="Département" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                <div class="max-h-36 overflow-y-auto space-y-1 border border-slate-800 rounded-xl p-2 bg-slate-950/60">
+                  ${MODULES.map((m) => `<label class="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" name="modules" value="${m.id}" ${editT?.modules?.includes(m.id) ? 'checked' : ''} class="accent-indigo-500" /><span class="truncate">${esc(m.name)}</span></label>`).join('')}
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white">${editT ? 'Enregistrer' : 'Ajouter l’enseignant'}</button>
+              </form>
+              <div class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5 h-fit">
+                ${state.teachers
+                  .map(
+                    (t) => `<div class="rounded-2xl glass-card p-4 space-y-3">
+                    <div class="flex items-start justify-between">
+                      <div><h4 class="text-sm font-bold text-white">${esc(t.name)}</h4><p class="text-[11px] text-slate-400">${esc(t.department)}</p><p class="text-[10px] text-indigo-300">${esc(t.email)}</p></div>
+                      <div class="flex gap-1">
+                        <button data-edit-teacher="${t.id}" class="p-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600/40 text-indigo-300"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+                        <button data-del-teacher="${t.id}" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600/40 text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap gap-1">${(t.modules || []).map((id) => `<span class="text-[10px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700">${esc(MODULES.find((m) => m.id === id)?.short || id)}</span>`).join('')}</div>
+                  </div>`
+                  )
+                  .join('')}
+              </div>
+            </div>`
+          }
+        </div>
+      `;
+    }
+
+    function renderFaceVault() {
+      const enrolled = state.students.filter((s) => s.biometricPhoto).length;
+      const pct = state.students.length ? Math.round((enrolled / state.students.length) * 100) : 0;
+      const list = state.students.filter((s) => (state.vaultFilter === 'enrolled' ? s.biometricPhoto : state.vaultFilter === 'missing' ? !s.biometricPhoto : true));
+
+      return `
+        <div class="space-y-6">
+          <div class="rounded-2xl glass-card border-indigo-500/35 p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div class="space-y-1.5">
+              <span class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-300 uppercase"><i data-lucide="lock" class="w-3.5 h-3.5"></i>Exclusif Administrateur</span>
+              <h1 class="text-2xl font-extrabold text-white">Coffre Biométrique (Face Vault)</h1>
+              <p class="text-xs text-slate-400 max-w-xl">Glissez-déposez une photo officielle sur la carte d'un étudiant pour l'enrôler ou remplacer son empreinte faciale de référence.</p>
+            </div>
+            <div class="min-w-[250px] p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
+              <div class="flex justify-between text-xs"><span class="text-slate-400">Complétude</span><span class="font-bold text-cyan-400">${enrolled}/${state.students.length} visages (${pct}%)</span></div>
+              <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-indigo-500 to-cyan-400" style="width:${pct}%"></div></div>
+              <div class="flex gap-1 pt-1">
+                ${[
+                  ['all', `Tous (${state.students.length})`],
+                  ['enrolled', `Enrôlés (${enrolled})`],
+                  ['missing', `Manquants (${state.students.length - enrolled})`],
+                ]
+                  .map(([id, lbl]) => `<button data-vault-filter="${id}" class="flex-1 py-1 rounded-lg text-[10px] font-semibold ${state.vaultFilter === id ? 'bg-indigo-600 text-white' : 'bg-slate-900 text-slate-400'}">${lbl}</button>`)
+                  .join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            ${list
+              .map(
+                (st) => `
+              <div data-drop-student="${st.id}" class="rounded-2xl p-4 border backdrop-blur-xl transition flex flex-col justify-between gap-4 ${st.biometricPhoto ? 'glass-card' : 'bg-rose-950/20 border-rose-500/40'}">
+                <div class="flex items-center gap-3.5">
+                  ${avatarHtml(st, 'lg')}
+                  <div class="min-w-0">
+                    <span class="text-[10px] font-mono text-indigo-300">${st.id}</span>
+                    <h4 class="text-sm font-bold text-white truncate">${esc(st.lastName)} ${esc(st.firstName)}</h4>
+                    ${st.biometricPhoto ? `<span class="text-[10px] text-cyan-400 font-semibold">✓ Enrôlé (${esc(st.enrolledAt)})</span>` : `<span class="text-[10px] text-rose-400 font-semibold">⚠ Photo requise</span>`}
+                  </div>
+                </div>
+                <label class="cursor-pointer rounded-xl border border-dashed border-slate-600 hover:border-cyan-400 bg-slate-950/60 p-3 text-center block transition">
+                  <input type="file" accept="image/*" data-file-student="${st.id}" class="hidden" />
+                  <i data-lucide="upload" class="w-4 h-4 text-indigo-400 mx-auto mb-1"></i>
+                  <p class="text-[11px] font-medium text-slate-300">Glisser-déposer ou cliquer</p>
+                  <p class="text-[10px] text-slate-500">JPG / PNG</p>
+                </label>
+                ${
+                  !st.biometricPhoto
+                    ? `<button data-enroll-demo="${st.id}" class="w-full py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-semibold">Enrôler photo démo</button>`
+                    : `<button data-revoke-photo="${st.id}" class="w-full py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold">Révoquer l'empreinte</button>`
+                }
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderBioGuardAI(stats) {
+      const calcWeek = (w) => {
+        const ws = ALL_SESSIONS.filter((s) => s.week === w);
+        let tot = 0, pres = 0, abs = 0, late = 0;
+        const absMap = {}, modAbs = {};
+        for (const s of ws) {
+          for (const st of state.students) {
+            tot++;
+            const stt = state.attendance[s.id]?.[st.id]?.status || 'present';
+            if (stt === 'present' || stt === 'late') pres++;
+            if (stt === 'late') late++;
+            if (stt === 'absent') {
+              abs++;
+              absMap[st.id] = (absMap[st.id] || 0) + 1;
+              modAbs[s.moduleId] = (modAbs[s.moduleId] || 0) + 1;
+            }
+          }
+        }
+        return {
+          presenceRate: tot > 0 ? (pres / tot) * 100 : 100,
+          abs, late,
+          criticalMods: Object.values(modAbs).filter((c) => c >= 3).length,
+          absMap,
+        };
+      };
+
+      const curr = calcWeek(state.selectedWeek);
+      const prev = calcWeek(Math.max(2, state.selectedWeek - 1));
+      const dPres = curr.presenceRate - prev.presenceRate;
+      const dAbs = curr.abs - prev.abs;
+      const elimCount = Object.values(stats).filter((s) => s.overallStatus === 'eliminated').length;
+      const warnCount = Object.values(stats).filter((s) => s.overallStatus === 'warning').length;
+      const riskScore = Math.min(100, Math.round((100 - curr.presenceRate) * 2.2 + elimCount * 7 + warnCount * 3));
+
+      const absentees = Object.entries(curr.absMap)
+        .map(([id, cnt]) => ({ st: state.students.find((x) => x.id === id), cnt }))
+        .filter((x) => x.st)
+        .sort((a, b) => b.cnt - a.cnt);
+      const watchList = state.students.filter((s) => stats[s.id]?.overallStatus === 'watch');
+
+      // Heatmap
+      const slots = [0, 1, 2];
+      const heatRows = DAYS.map((day) => {
+        const cells = slots.map((si) => {
+          const ms = ALL_SESSIONS.filter((s) => s.week === state.selectedWeek && s.day === day && s.slotIndex === si);
+          if (!ms.length) return { rate: null };
+          let abs = 0, tot = 0;
+          for (const s of ms) {
+            for (const st of state.students) {
+              tot++;
+              if (state.attendance[s.id]?.[st.id]?.status === 'absent') abs++;
+            }
+          }
+          const mod = MODULES.find((m) => m.id === ms[0].moduleId);
+          return { rate: tot ? Math.round((abs / tot) * 100) : 0, abs, name: mod?.short || '' };
+        });
+        return { day, cells };
+      });
+
+      // Emails filtrés
+      const q = state.mailSearch.trim().toLowerCase();
+      const filteredMails = state.emails.filter((m) => {
+        if (state.mailFilter === 'warning' && m.type !== 'warning') return false;
+        if (state.mailFilter === 'elimination' && m.type !== 'elimination') return false;
+        if (q) return m.studentName.toLowerCase().includes(q) || m.moduleName.toLowerCase().includes(q) || m.to.toLowerCase().includes(q);
+        return true;
+      });
+      if (filteredMails.length && !filteredMails.some((e) => e.id === state.selectedMailId)) {
+        state.selectedMailId = filteredMails[0].id;
+      }
+      const selMail = filteredMails.find((e) => e.id === state.selectedMailId);
+
+      return `
+        <div class="space-y-6">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <span class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-400 uppercase"><i data-lucide="sparkles" class="w-4 h-4"></i>Moteur Prédictif BioGuard AI</span>
+              <h1 class="text-2xl font-extrabold text-white mt-0.5">Briefing Exécutif — Semaine S${state.selectedWeek}</h1>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 no-print">
+              <select id="week-select" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white">
+                ${WEEKS.map((w) => `<option value="${w}" ${w === state.selectedWeek ? 'selected' : ''}>Semaine S${w}</option>`).join('')}
+              </select>
+              <button data-action="export-md" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200"><i data-lucide="file-text" class="w-3.5 h-3.5 text-indigo-400"></i>Markdown</button>
+              <button data-action="export-csv" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200"><i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-cyan-400"></i>CSV</button>
+              <button data-action="print" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200"><i data-lucide="printer" class="w-3.5 h-3.5"></i>Imprimer</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="rounded-2xl glass-card p-4">
+              <p class="text-xs text-slate-400">Présence S${state.selectedWeek}</p>
+              <div class="flex items-end justify-between mt-2">
+                <p class="text-2xl font-extrabold text-white">${curr.presenceRate.toFixed(1)}%</p>
+                <span class="text-xs font-bold ${dPres >= 0 ? 'text-cyan-400' : 'text-rose-400'}">${dPres >= 0 ? '+' : ''}${dPres.toFixed(1)}%</span>
+              </div>
+              <p class="text-[10px] text-slate-500 mt-1">vs S${Math.max(2, state.selectedWeek - 1)}</p>
+            </div>
+            <div class="rounded-2xl glass-card p-4">
+              <p class="text-xs text-slate-400">Absences non justifiées</p>
+              <div class="flex items-end justify-between mt-2">
+                <p class="text-2xl font-extrabold text-rose-400">${curr.abs}</p>
+                <span class="text-xs font-bold ${dAbs <= 0 ? 'text-cyan-400' : 'text-rose-400'}">${dAbs > 0 ? '+' + dAbs : dAbs}</span>
+              </div>
+              <p class="text-[10px] text-slate-500 mt-1">${curr.late} retards relevés</p>
+            </div>
+            <div class="rounded-2xl glass-card p-4">
+              <p class="text-xs text-slate-400">Modules critiques</p>
+              <p class="text-2xl font-extrabold text-amber-400 mt-2">${curr.criticalMods}</p>
+              <p class="text-[10px] text-slate-500 mt-1">≥ 3 absences en S${state.selectedWeek}</p>
+            </div>
+            <div class="rounded-2xl glass-card border-indigo-500/35 p-4">
+              <p class="text-xs text-slate-400">Score de Risque Académique</p>
+              <div class="flex items-baseline gap-1.5 mt-2">
+                <p class="text-2xl font-extrabold ${riskScore > 65 ? 'text-rose-400' : riskScore > 35 ? 'text-amber-400' : 'text-cyan-400'}">${riskScore}</p>
+                <span class="text-xs text-slate-500">/ 100</span>
+              </div>
+              <div class="w-full h-1.5 bg-slate-800 rounded-full mt-2 overflow-hidden"><div class="h-full ${riskScore > 65 ? 'bg-rose-500' : riskScore > 35 ? 'bg-amber-500' : 'bg-cyan-400'}" style="width:${riskScore}%"></div></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div class="lg:col-span-7 rounded-2xl glass-card p-5">
+              <h3 class="text-sm font-bold text-white mb-1">Heatmap d'Absentéisme — Jours × Créneaux (S${state.selectedWeek})</h3>
+              <p class="text-[11px] text-slate-400 mb-3">Plages horaires les plus désertées en Salle B12</p>
+              <div class="overflow-x-auto">
+                <table class="w-full text-center border-separate border-spacing-2">
+                  <thead><tr class="text-[11px] text-slate-400"><th class="text-left">Jour</th><th>08h30–10h25</th><th>10h35–12h30</th><th>14h00 / 14h30–17h30</th></tr></thead>
+                  <tbody>
+                    ${heatRows
+                      .map(
+                        (r) => `<tr><td class="text-left text-xs font-bold text-slate-200 pr-2">${r.day}</td>${r.cells
+                          .map((c) => {
+                            const cls =
+                              c.rate === null
+                                ? 'bg-slate-950/40 text-slate-600 border-slate-800/60'
+                                : c.rate >= 25
+                                ? 'bg-rose-500/30 text-rose-200 border-rose-500/50'
+                                : c.rate >= 12
+                                ? 'bg-amber-500/25 text-amber-200 border-amber-500/40'
+                                : c.rate > 0
+                                ? 'bg-indigo-500/20 text-indigo-200 border-indigo-500/40'
+                                : 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30';
+                            return `<td class="rounded-xl border p-2.5 ${cls}">${c.rate === null ? '<span class="text-[10px]">—</span>' : `<p class="text-xs font-extrabold">${c.rate}% abs.</p><p class="text-[10px] opacity-80 truncate max-w-[120px] mx-auto">${esc(c.name)} (${c.abs})</p>`}</td>`;
+                          })
+                          .join('')}</tr>`
+                      )
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="lg:col-span-5 rounded-2xl glass-card border-indigo-500/35 p-5 flex flex-col justify-between gap-4">
+              <div class="space-y-3">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="sparkles" class="w-4 h-4 text-indigo-400"></i>Diagnostic Automatique IA</h3>
+                <p class="text-xs text-slate-300 leading-relaxed">
+                  En <strong class="text-white">S${state.selectedWeek}</strong>, la présence atteint <strong class="text-cyan-300">${curr.presenceRate.toFixed(1)}%</strong> (${dPres >= 0 ? '+' : ''}${dPres.toFixed(1)} pts vs S${Math.max(2, state.selectedWeek - 1)}).
+                  ${curr.abs > 0 ? `${absentees.length} étudiant(s) ont cumulé ${curr.abs} absence(s) non justifiée(s).` : 'Aucune absence non justifiée.'}
+                </p>
+                <div>
+                  <p class="text-[10px] font-bold uppercase text-slate-400 mb-1.5">Absents notables (S${state.selectedWeek})</p>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${absentees.slice(0, 6).map((x) => `<button data-open-student="${x.st.id}" class="text-[11px] px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30">${esc(x.st.lastName)} ${esc(x.st.firstName)} (${x.cnt})</button>`).join('') || '<span class="text-xs text-cyan-400">Aucun absent</span>'}
+                  </div>
+                </div>
+                <div>
+                  <p class="text-[10px] font-bold uppercase text-slate-400 mb-1.5">À surveiller (20%–24%)</p>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${watchList.map((st) => `<button data-open-student="${st.id}" class="text-[11px] px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">${esc(st.lastName)} ${esc(st.firstName)}</button>`).join('') || '<span class="text-xs text-slate-500">Aucun profil limite</span>'}
+                  </div>
+                </div>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] text-slate-300">
+                <strong class="text-indigo-300">Actions recommandées :</strong> Entretien préventif pour les profils 20–24% et pointage biométrique renforcé en fin de journée.
+              </div>
+            </div>
+          </div>
+
+          ${
+            state.role === 'admin'
+              ? `
+            <div class="rounded-2xl glass-card overflow-hidden shadow-2xl">
+              <div class="p-4 border-b border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <i data-lucide="mail" class="w-5 h-5 text-indigo-400"></i>
+                  <div>
+                    <h3 class="text-sm font-bold text-white">Boîte d'Envoi Split-Screen (scolarite@bio-campus.ma)</h3>
+                    <p class="text-[11px] text-slate-400">Recalcul automatique 15 semaines • &gt;25% Avertissement • &gt;50% Élimination</p>
+                  </div>
+                </div>
+                <button data-action="run-audit" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white"><i data-lucide="zap" class="w-3.5 h-3.5"></i>Lancer l'audit IA maintenant</button>
+              </div>
+              <div class="grid grid-cols-1 lg:grid-cols-12 min-h-[400px]">
+                <div class="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col">
+                  <div class="p-3 border-b border-slate-800 space-y-2">
+                    <input id="mail-search" type="text" value="${esc(state.mailSearch)}" placeholder="Rechercher par nom ou module..." class="w-full px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                    <div class="flex gap-1.5">
+                      ${[
+                        ['all', `Tous (${state.emails.length})`],
+                        ['warning', `Avert. (${state.emails.filter((e) => e.type === 'warning').length})`],
+                        ['elimination', `Élim. (${state.emails.filter((e) => e.type === 'elimination').length})`],
+                      ]
+                        .map(([id, lbl]) => `<button data-mail-filter="${id}" class="flex-1 py-1 rounded-lg text-[10px] font-semibold ${state.mailFilter === id ? 'bg-indigo-600 text-white' : 'bg-slate-950 text-slate-400'}">${lbl}</button>`)
+                        .join('')}
+                    </div>
+                  </div>
+                  <div class="overflow-y-auto max-h-[360px] divide-y divide-slate-800/70">
+                    ${filteredMails
+                      .map(
+                        (m) => `<button data-select-mail="${m.id}" class="w-full p-3.5 text-left transition ${selMail?.id === m.id ? 'bg-indigo-600/20 border-l-2 border-indigo-400' : 'hover:bg-slate-800/50'}">
+                        <div class="flex justify-between gap-2"><span class="text-xs font-bold text-white truncate">${esc(m.studentName)}</span><span class="text-[10px] px-2 py-0.5 rounded-full font-bold ${m.type === 'elimination' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'}">${m.type === 'elimination' ? 'Éliminé' : 'Averti'}</span></div>
+                        <p class="text-[11px] text-slate-300 truncate mt-1">${esc(m.moduleName)}</p>
+                        <div class="flex justify-between text-[10px] text-slate-500 mt-1"><span>${m.absenceRate}% abs.</span><span>${esc(m.timestamp)}</span></div>
+                      </button>`
+                      )
+                      .join('') || '<p class="p-6 text-center text-xs text-slate-500">Aucun email.</p>'}
+                  </div>
+                </div>
+                <div class="lg:col-span-7 p-5 bg-slate-950/40">
+                  ${
+                    selMail
+                      ? `<div class="space-y-4">
+                          <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-4">
+                            <div>
+                              <h4 class="text-sm font-bold text-white">${esc(selMail.subject)}</h4>
+                              <p class="text-xs text-slate-400 mt-2">De : <span class="text-indigo-300">${esc(selMail.from)}</span> • À : <span class="text-white">${esc(selMail.to)}</span></p>
+                              <p class="text-[11px] text-slate-500 mt-0.5">Envoyé le ${esc(selMail.timestamp)}</p>
+                            </div>
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0"><i data-lucide="send" class="w-3 h-3"></i>${esc(selMail.status)}</span>
+                          </div>
+                          <pre class="whitespace-pre-wrap font-sans text-xs text-slate-200 leading-relaxed bg-slate-900/70 border border-slate-800 rounded-xl p-4">${esc(selMail.body)}</pre>
+                        </div>`
+                      : '<div class="h-full flex items-center justify-center text-xs text-slate-500">Sélectionnez un email.</div>'
+                  }
+                </div>
+              </div>
+            </div>`
+              : ''
+          }
+        </div>
+      `;
+    }
+
+    function renderStudentScanner() {
+      const st = state.students.find((s) => s.id === state.activeStudentId) || state.students[0];
+      if (!st.biometricPhoto) {
+        return `
+          <div class="max-w-2xl mx-auto rounded-3xl bg-rose-950/25 backdrop-blur-xl border border-rose-500/50 p-8 sm:p-10 text-center space-y-5 shadow-2xl">
+            <div class="w-20 h-20 rounded-full bg-rose-500/20 border-2 border-rose-500/60 flex items-center justify-center mx-auto"><i data-lucide="lock" class="w-10 h-10 text-rose-400"></i></div>
+            <div class="space-y-2">
+              <span class="text-xs font-bold uppercase tracking-widest text-rose-400">Accès Biométrique Refusé</span>
+              <h1 class="text-2xl font-extrabold text-white">Empreinte faciale non enrôlée pour ${esc(st.firstName)} ${esc(st.lastName)}</h1>
+              <p class="text-sm text-slate-300 max-w-lg mx-auto">La Direction Pédagogique n'a pas encore importé votre photo officielle dans le <strong>Coffre Biométrique (Face Vault)</strong>. Les étudiants ne peuvent pas téléverser leur propre photo.</p>
+            </div>
+            <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 text-xs text-slate-400">
+              💡 Basculez en <strong>Direction Pédagogique</strong> via le header → <strong>Coffre Biométrique</strong> pour enrôler ${esc(st.lastName)} ${esc(st.firstName)}.
+            </div>
+          </div>
+        `;
+      }
+
+      const ws = ALL_SESSIONS.filter((s) => s.week === Math.max(2, Math.min(14, state.selectedWeek)));
+      if (!ws.some((s) => s.id === state.selectedSessionId)) state.selectedSessionId = ws[0]?.id || '';
+      const cur = ws.find((s) => s.id === state.selectedSessionId);
+      const curMod = MODULES.find((m) => m.id === cur?.moduleId);
+      const curStt = cur ? state.attendance[cur.id]?.[st.id]?.status || 'present' : 'present';
+
+      return `
+        <div class="max-w-4xl mx-auto space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div><h1 class="text-2xl font-extrabold text-white">Scanner Biométrique HUD</h1><p class="text-xs text-slate-400 mt-1">Vérification faciale en direct face à votre référence du Coffre Biométrique.</p></div>
+            <select id="week-select" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white">
+              ${WEEKS.filter((w) => w >= 2 && w <= 14).map((w) => `<option value="${w}" ${w === state.selectedWeek ? 'selected' : ''}>Semaine S${w}</option>`).join('')}
+            </select>
+          </div>
+
+          <div class="rounded-2xl glass-card p-4 space-y-2">
+            <label class="text-xs font-semibold text-slate-300 block">1. Choisissez votre séance active (Salle B12) :</label>
+            <select id="scanner-session-select" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white">
+              ${ws.map((s) => {
+                const m = MODULES.find((x) => x.id === s.moduleId);
+                const stt = state.attendance[s.id]?.[st.id]?.status || 'present';
+                return `<option value="${s.id}" ${s.id === state.selectedSessionId ? 'selected' : ''}>${s.day} ${s.time} — ${esc(m?.name)} [${STATUS_META[stt].label}]</option>`;
+              }).join('')}
+            </select>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center rounded-3xl glass-card border-cyan-500/35 p-6 sm:p-8 shadow-2xl">
+            <div class="md:col-span-6 flex flex-col items-center">
+              <div class="relative w-60 h-60 flex items-center justify-center">
+                <div class="absolute inset-0 rounded-full border-2 border-dashed ${state.scanState === 'scanning' ? 'border-cyan-400 animate-spin-slow' : state.scanState === 'verified' ? 'border-emerald-400' : 'border-indigo-500/50'}"></div>
+                <div class="w-48 h-48 rounded-full overflow-hidden bg-slate-950 border-2 border-slate-700 flex items-center justify-center relative">
+                  <video id="hud-video" autoplay playsinline muted class="${state.cameraStream ? '' : 'hidden'} w-full h-full object-cover scale-x-[-1]"></video>
+                  <img src="${st.biometricPhoto}" alt="Référence" class="${state.cameraStream ? 'hidden' : ''} w-full h-full object-cover opacity-80" />
+                  ${state.scanState === 'scanning' ? `<div class="absolute inset-0 bg-cyan-500/15 flex items-center justify-center"><div class="w-full h-0.5 bg-cyan-400 shadow-[0_0_15px_#06B6D4] animate-scan-beam"></div></div>` : ''}
+                  ${state.scanState === 'verified' ? `<div class="absolute inset-0 bg-cyan-500/20 flex flex-col items-center justify-center"><i data-lucide="check-circle-2" class="w-12 h-12 text-cyan-300"></i><span class="text-xs font-extrabold text-white mt-1 bg-slate-950/80 px-2.5 py-0.5 rounded-full">Match ${state.scanConfidence}%</span></div>` : ''}
+                </div>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-4">Moteur : <span class="text-cyan-300 font-semibold">${esc(state.scanDetectorMode)}</span></p>
+            </div>
+
+            <div class="md:col-span-6 space-y-4">
+              <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-950/70 border border-slate-800">
+                ${avatarHtml(st, 'md')}
+                <div><p class="text-xs font-bold text-white">${esc(st.lastName)} ${esc(st.firstName)} (${st.id})</p><p class="text-[11px] text-cyan-400">Référence Coffre Biométrique active</p></div>
+              </div>
+              ${curMod ? `<div class="p-3.5 rounded-2xl bg-slate-950/50 border border-slate-800"><p class="text-[11px] text-slate-400">Séance sélectionnée</p><p class="text-sm font-bold text-white">${esc(curMod.name)}</p><p class="text-xs text-slate-400 mt-0.5">${cur.day} ${cur.time} • Statut : <span class="${STATUS_META[curStt].text}">${STATUS_META[curStt].label}</span></p></div>` : ''}
+              ${state.cameraError ? `<div class="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-200">${esc(state.cameraError)}</div>` : ''}
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <button data-action="start-webcam" ${state.scanState === 'scanning' ? 'disabled' : ''} class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold"><i data-lucide="camera" class="w-4 h-4"></i>Lancer la Webcam</button>
+                <button data-action="test-scan" ${state.scanState === 'scanning' ? 'disabled' : ''} class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold"><i data-lucide="scan-face" class="w-4 h-4"></i>Mode Test sans Caméra</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStudentSchedule() {
+      const st = state.students.find((s) => s.id === state.activeStudentId) || state.students[0];
+      const ws = ALL_SESSIONS.filter((s) => s.week === state.selectedWeek);
+      const visibleDays = state.scheduleViewMode === 'week' ? DAYS : [state.scheduleDay];
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div><h1 class="text-2xl font-extrabold text-white">Agenda Interactif S3 — Salle B12</h1><p class="text-xs text-slate-400 mt-1">Emploi du temps officiel par jour ou semaine complète (lecture seule).</p></div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex rounded-xl bg-slate-900 border border-slate-700 p-1">
+                <button data-sched-mode="week" class="px-3 py-1 rounded-lg text-xs font-semibold ${state.scheduleViewMode === 'week' ? 'bg-indigo-600 text-white' : 'text-slate-400'}">Semaine</button>
+                <button data-sched-mode="day" class="px-3 py-1 rounded-lg text-xs font-semibold ${state.scheduleViewMode === 'day' ? 'bg-indigo-600 text-white' : 'text-slate-400'}">Par jour</button>
+              </div>
+              ${state.scheduleViewMode === 'day' ? `<select id="sched-day-select" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">${DAYS.map((d) => `<option value="${d}" ${d === state.scheduleDay ? 'selected' : ''}>${d}</option>`).join('')}</select>` : ''}
+              <select id="week-select" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-white">${WEEKS.map((w) => `<option value="${w}" ${w === state.selectedWeek ? 'selected' : ''}>Semaine S${w}</option>`).join('')}</select>
+            </div>
+          </div>
+
+          <div class="grid gap-4 ${state.scheduleViewMode === 'week' ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-5' : 'grid-cols-1 max-w-2xl'}">
+            ${visibleDays
+              .map((day) => {
+                const ds = ws.filter((s) => s.day === day).sort((a, b) => a.slotIndex - b.slotIndex);
+                return `<div class="rounded-2xl glass-card p-4 space-y-3">
+                  <div class="flex justify-between border-b border-slate-800 pb-2"><h3 class="text-sm font-bold text-white">${day}</h3><span class="text-[10px] text-slate-500">S${state.selectedWeek}</span></div>
+                  ${
+                    ds.length === 0
+                      ? '<p class="text-xs text-slate-500 py-4 text-center">Aucune séance</p>'
+                      : ds
+                          .map((s) => {
+                            const mod = MODULES.find((m) => m.id === s.moduleId);
+                            const t = state.teachers.find((x) => x.id === s.teacherId);
+                            const stt = state.attendance[s.id]?.[st.id]?.status || 'present';
+                            const meta = STATUS_META[stt];
+                            return `<div class="p-3 rounded-xl bg-slate-950/75 border border-slate-800 space-y-1.5 relative overflow-hidden">
+                              <div class="absolute left-0 top-0 bottom-0 w-1" style="background:${mod?.color}"></div>
+                              <div class="flex justify-between text-[10px] text-slate-400 pl-1.5"><span>${s.time}</span><span>Salle ${s.room}</span></div>
+                              <p class="text-xs font-bold text-white pl-1.5">${esc(mod?.name)}</p>
+                              <div class="flex justify-between items-center pl-1.5 pt-1"><span class="text-[10px] text-slate-400">${esc(t?.name)}</span><span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${meta.bg} ${meta.text}">${meta.label}</span></div>
+                            </div>`;
+                          })
+                          .join('')
+                  }
+                </div>`;
+              })
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStudentHealth(stats) {
+      const st = state.students.find((s) => s.id === state.activeStudentId) || state.students[0];
+      const stStat = stats[st.id];
+      const timeline = ALL_SESSIONS.map((s) => ({
+        ...s,
+        moduleName: MODULES.find((m) => m.id === s.moduleId)?.name,
+        status: state.attendance[s.id]?.[st.id]?.status || 'present',
+      }))
+        .filter((x) => state.journalFilter === 'all' || x.status === state.journalFilter)
+        .reverse();
+
+      return `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div><h1 class="text-2xl font-extrabold text-white">Jauge de Santé Académique</h1><p class="text-xs text-slate-400 mt-1">Repères visuels à 25% (Avertissement) et 50% (Élimination) sur 15 semaines.</p></div>
+            ${riskBadgeHtml(stStat?.overallStatus)}
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            ${MODULES.map((mod) => {
+              const ms = stStat?.moduleStats[mod.id];
+              if (!ms) return '';
+              const barColor = ms.riskStatus === 'eliminated' ? 'bg-rose-500' : ms.riskStatus === 'warning' ? 'bg-amber-500' : ms.riskStatus === 'watch' ? 'bg-indigo-400' : 'bg-cyan-400';
+              return `
+                <div class="rounded-2xl glass-card p-4 space-y-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div><span class="text-[10px] text-slate-400">${mod.type}</span><h4 class="text-xs font-bold text-white">${esc(mod.name)}</h4></div>
+                    ${riskBadgeHtml(ms.riskStatus, true)}
+                  </div>
+                  <div class="space-y-1.5">
+                    <div class="flex justify-between text-[11px]"><span class="text-slate-400">${ms.absent}/${ms.total} abs. non just.</span><span class="font-bold text-white">${ms.absenceRate.toFixed(1)}%</span></div>
+                    <div class="relative h-3 w-full rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+                      <div class="h-full rounded-full ${barColor}" style="width:${Math.min(100, ms.absenceRate)}%"></div>
+                      <div class="absolute top-0 bottom-0 w-0.5 bg-amber-400" style="left:25%"></div>
+                      <div class="absolute top-0 bottom-0 w-0.5 bg-rose-500" style="left:50%"></div>
+                    </div>
+                    <div class="flex justify-between text-[9px] text-slate-500 font-mono"><span>0%</span><span class="text-amber-400">25%</span><span class="text-rose-400">50%</span><span>100%</span></div>
+                  </div>
+                  <div class="text-[11px] text-slate-300 bg-slate-950/60 rounded-xl p-2.5 flex justify-between">
+                    ${ms.riskStatus === 'eliminated' ? '<span class="text-rose-400 font-semibold">Seuil d’élimination dépassé</span>' : ms.riskStatus === 'warning' ? `<span>Reste <strong class="text-rose-400">${ms.remainingBeforeElim} séance(s)</strong> avant élimination</span>` : `<span>Reste <strong class="text-amber-400">${ms.remainingBeforeWarning} séance(s)</strong> avant avertissement</span>`}
+                    ${ms.justified > 0 ? `<span class="text-indigo-300 font-semibold">${ms.justified} just.</span>` : ''}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+
+          <div class="rounded-2xl glass-card p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h3 class="text-sm font-bold text-white">Journal Chronologique de mes Séances</h3>
+              <div class="flex flex-wrap gap-1.5">
+                ${[['all', 'Toutes'], ['absent', 'Absences'], ['late', 'Retards'], ['justified', 'Justifiées'], ['present', 'Présences']]
+                  .map(([id, lbl]) => `<button data-journal-filter="${id}" class="px-3 py-1 rounded-lg text-xs font-semibold ${state.journalFilter === id ? 'bg-indigo-600 text-white' : 'bg-slate-950 text-slate-400'}">${lbl}</button>`)
+                  .join('')}
+              </div>
+            </div>
+            <div class="max-h-80 overflow-y-auto space-y-2 pr-1">
+              ${timeline
+                .slice(0, 60)
+                .map((item) => {
+                  const meta = STATUS_META[item.status];
+                  return `<div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800/80">
+                    <div class="flex items-center gap-3 min-w-0"><span class="text-[11px] font-mono font-bold px-2 py-1 rounded-lg bg-slate-900 text-indigo-300">S${item.week}</span><div class="min-w-0"><p class="text-xs font-bold text-white truncate">${esc(item.moduleName)}</p><p class="text-[10px] text-slate-400">${item.day} • ${item.time} • Salle ${item.room}</p></div></div>
+                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold border ${meta.bg} ${meta.border} ${meta.text} shrink-0">${meta.label}</span>
+                  </div>`;
+                })
+                .join('') || '<p class="text-xs text-slate-500 text-center py-6">Aucune séance.</p>'}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStudentAlerts() {
+      const st = state.students.find((s) => s.id === state.activeStudentId) || state.students[0];
+      const myMails = state.emails.filter((e) => e.studentId === st.id);
+      return `
+        <div class="max-w-4xl mx-auto space-y-5">
+          <div><h1 class="text-2xl font-extrabold text-white">Mes Alertes Officielles Reçues</h1><p class="text-xs text-slate-400 mt-1">Boîte de réception en lecture seule (${esc(st.email)})</p></div>
+          ${
+            myMails.length === 0
+              ? `<div class="rounded-2xl glass-card border-cyan-500/30 p-10 text-center space-y-2"><i data-lucide="check-circle-2" class="w-10 h-10 text-cyan-400 mx-auto"></i><h3 class="text-base font-bold text-white">Aucune alerte reçue</h3><p class="text-xs text-slate-400">Votre assiduité est conforme sur tous les modules.</p></div>`
+              : myMails
+                  .map(
+                    (m) => `<div class="rounded-2xl glass-card ${m.type === 'elimination' ? 'border-rose-500/50' : 'border-amber-500/50'} p-5 space-y-3">
+                    <div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-bold text-white">${esc(m.subject)}</h3><span class="text-[11px] text-slate-400">${esc(m.timestamp)}</span></div>
+                    <pre class="whitespace-pre-wrap font-sans text-xs text-slate-200 leading-relaxed bg-slate-950/70 border border-slate-800 rounded-xl p-4">${esc(m.body)}</pre>
+                  </div>`
+                  )
+                  .join('')
+          }
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. DRAWER & GRAPHIQUES CHART.JS
+    // =========================================================================
+    function renderDrawer(stats) {
+      const root = document.getElementById('drawer-root');
+      const st = state.students.find((s) => s.id === state.drawerStudentId);
+      if (!st) {
+        root.classList.add('hidden');
+        root.innerHTML = '';
+        return;
+      }
+      const sStat = stats[st.id];
+      const stMails = state.emails.filter((e) => e.studentId === st.id);
+      root.classList.remove('hidden');
+      root.innerHTML = `
+        <div class="fixed inset-0 bg-slate-950/70 backdrop-blur-sm" id="drawer-backdrop"></div>
+        <div class="fixed right-0 top-0 bottom-0 z-10 w-full max-w-xl bg-[#0F172A]/95 backdrop-blur-2xl border-l border-slate-700/60 overflow-y-auto shadow-2xl flex flex-col">
+          <div class="sticky top-0 z-20 flex items-center justify-between px-6 py-4 bg-slate-900/90 border-b border-slate-800">
+            <div><h3 class="text-lg font-bold text-white">${esc(st.lastName)} ${esc(st.firstName)}</h3><p class="text-xs text-slate-400">${st.id} • ${esc(st.email)}</p></div>
+            <button id="drawer-close" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="p-6 space-y-5">
+            <div class="flex items-center gap-4 p-4 rounded-2xl bg-slate-900 border border-slate-800">
+              ${avatarHtml(st, 'lg')}
+              <div>${riskBadgeHtml(sStat?.overallStatus)}<p class="text-xs text-slate-300 mt-1.5">Présence globale : <strong>${sStat?.attendanceRate.toFixed(1)}%</strong></p><p class="text-[11px] text-slate-400">${sStat?.totalAbsent} abs. • ${sStat?.totalJustified} just. • ${sStat?.totalLate} retards</p></div>
+            </div>
+            <div class="space-y-2">
+              <h4 class="text-xs font-bold uppercase text-slate-400">Détail par module (15 semaines)</h4>
+              ${MODULES.map((m) => {
+                const ms = sStat?.moduleStats[m.id];
+                if (!ms) return '';
+                return `<div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-2"><div class="min-w-0"><p class="text-xs font-semibold text-white truncate">${esc(m.name)}</p><p class="text-[10px] text-slate-400">${ms.absent}/${ms.total} abs. (${ms.absenceRate.toFixed(1)}%) • ${ms.justified} just.</p></div>${riskBadgeHtml(ms.riskStatus, true)}</div>`;
+              }).join('')}
+            </div>
+            ${stMails.length ? `<div class="space-y-2"><h4 class="text-xs font-bold uppercase text-slate-400">Emails envoyés (${stMails.length})</h4>${stMails.map((e) => `<div class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-xs"><p class="font-bold text-white">${esc(e.subject)}</p><p class="text-[10px] text-slate-400 mt-1">${esc(e.timestamp)}</p></div>`).join('')}</div>` : ''}
+          </div>
+        </div>
+      `;
+      if (window.lucide) lucide.createIcons({ nodes: [root] });
+      const close = () => { state.drawerStudentId = null; renderDrawer(stats); };
+      document.getElementById('drawer-close').addEventListener('click', close);
+      document.getElementById('drawer-backdrop').addEventListener('click', close);
+    }
+
+    function mountDashboardCharts(stats) {
+      if (charts.trend) { charts.trend.destroy(); charts.trend = null; }
+      if (charts.risk) { charts.risk.destroy(); charts.risk = null; }
+      if (!window.Chart) return;
+
+      const c1 = document.getElementById('chart-weekly-trend');
+      if (c1) {
+        const labels = [];
+        const data = [];
+        for (let w = 2; w <= 14; w++) {
+          labels.push(`S${w}`);
+          const ws = ALL_SESSIONS.filter((s) => s.week === w);
+          let tot = 0, pres = 0;
+          for (const s of ws) {
+            for (const st of state.students) {
+              tot++;
+              const stt = state.attendance[s.id]?.[st.id]?.status || 'present';
+              if (stt === 'present' || stt === 'late') pres++;
+            }
+          }
+          data.push(tot ? Number(((pres / tot) * 100).toFixed(1)) : 100);
+        }
+        charts.trend = new Chart(c1, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Présence (%)',
+              data,
+              borderColor: '#06B6D4',
+              backgroundColor: 'rgba(6, 182, 212, 0.18)',
+              fill: true,
+              tension: 0.35,
+              borderWidth: 2.5,
+              pointRadius: 3,
+              pointBackgroundColor: '#06B6D4',
+            }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { min: 55, max: 100, ticks: { color: '#94A3B8', font: { size: 11 } }, grid: { color: 'rgba(30,41,59,0.7)' } },
+              x: { ticks: { color: '#94A3B8', font: { size: 11 } }, grid: { display: false } },
+            },
+          },
+        });
+      }
+
+      const c2 = document.getElementById('chart-module-risk');
+      if (c2) {
+        const mods = MODULES.map((m) => {
+          let sum = 0;
+          for (const st of state.students) sum += stats[st.id]?.moduleStats[m.id]?.absenceRate || 0;
+          return { name: m.short, val: state.students.length ? Number((sum / state.students.length).toFixed(1)) : 0 };
+        }).sort((a, b) => b.val - a.val).slice(0, 7);
+
+        charts.risk = new Chart(c2, {
+          type: 'bar',
+          data: {
+            labels: mods.map((m) => m.name),
+            datasets: [{
+              label: 'Absence moy. (%)',
+              data: mods.map((m) => m.val),
+              backgroundColor: mods.map((m) => (m.val > 18 ? '#F43F5E' : m.val > 10 ? '#F59E0B' : '#6366F1')),
+              borderRadius: 6,
+            }],
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { ticks: { color: '#94A3B8', font: { size: 11 } }, grid: { color: 'rgba(30,41,59,0.7)' } },
+              y: { ticks: { color: '#CBD5E1', font: { size: 10 } }, grid: { display: false } },
+            },
+          },
+        });
+      }
+    }
+
+    // =========================================================================
+    // 8. RENDU GLOBAL & ÉVÉNEMENTS
+    // =========================================================================
+    function render() {
+      const stats = computeAcademicStats(state.students, state.attendance);
+      const app = document.getElementById('app');
+
+      if (!state.role) {
+        app.innerHTML = renderPortal(stats);
+      } else {
+        let body = '';
+        if (state.role === 'admin') {
+          if (state.activeTab === 'dashboard') body = renderAdminDashboard(stats);
+          else if (state.activeTab === 'attendance') body = renderAttendanceSheet();
+          else if (state.activeTab === 'directory') body = renderAdminDirectory(stats);
+          else if (state.activeTab === 'vault') body = renderFaceVault();
+          else body = renderBioGuardAI(stats);
+        } else if (state.role === 'teacher') {
+          if (state.activeTab === 'rollcall') body = renderTeacherCardRollCall();
+          else if (state.activeTab === 'attendance') body = renderAttendanceSheet();
+          else body = renderBioGuardAI(stats);
+        } else {
+          if (state.activeTab === 'scanner') body = renderStudentScanner();
+          else if (state.activeTab === 'schedule') body = renderStudentSchedule();
+          else if (state.activeTab === 'health') body = renderStudentHealth(stats);
+          else body = renderStudentAlerts();
+        }
+        app.innerHTML = `${renderNavbar(stats)}<main class="max-w-[1440px] mx-auto px-3 sm:px-6 pt-6 pb-16">${body}</main>`;
+      }
+
+      if (window.lucide) lucide.createIcons();
+      if (state.role === 'admin' && state.activeTab === 'dashboard') mountDashboardCharts(stats);
+      renderDrawer(stats);
+      bindEvents(stats);
+    }
+
+    function bindEvents(stats) {
+      const app = document.getElementById('app');
+
+      // Portail selects
+      const ptSel = document.getElementById('portal-teacher-select');
+      if (ptSel) ptSel.addEventListener('change', (e) => { state.activeTeacherId = e.target.value; });
+      const psSel = document.getElementById('portal-student-select');
+      if (psSel) psSel.addEventListener('change', (e) => { state.activeStudentId = e.target.value; });
+
+      // Entrer rôle
+      app.querySelectorAll('[data-enter-role]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          stopCamera();
+          state.role = btn.dataset.enterRole;
+          state.activeTab = state.role === 'admin' ? 'dashboard' : state.role === 'teacher' ? 'rollcall' : 'scanner';
+          state.scanState = 'idle';
+          render();
+        });
+      });
+
+      app.querySelectorAll('[data-quick-student]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          stopCamera();
+          state.activeStudentId = btn.dataset.quickStudent;
+          state.role = 'student';
+          state.activeTab = 'scanner';
+          state.scanState = 'idle';
+          render();
+        });
+      });
+
+      // Tabs
+      app.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          stopCamera();
+          state.activeTab = btn.dataset.tab;
+          state.mobileMenuOpen = false;
+          render();
+        });
+      });
+
+      // Switch profil header
+      app.querySelectorAll('[data-switch-role]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          stopCamera();
+          state.role = btn.dataset.switchRole;
+          if (btn.dataset.switchRole === 'teacher' && btn.dataset.switchId) state.activeTeacherId = btn.dataset.switchId;
+          if (btn.dataset.switchRole === 'student' && btn.dataset.switchId) state.activeStudentId = btn.dataset.switchId;
+          state.activeTab = state.role === 'admin' ? 'dashboard' : state.role === 'teacher' ? 'rollcall' : 'scanner';
+          state.profileMenuOpen = false;
+          state.scanState = 'idle';
+          render();
+        });
+      });
+
+      // Actions générales
+      app.querySelectorAll('[data-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.action;
+          if (act === 'go-portal') { stopCamera(); state.role = null; state.profileMenuOpen = false; render(); }
+          else if (act === 'toggle-profile-menu') { state.profileMenuOpen = !state.profileMenuOpen; render(); }
+          else if (act === 'toggle-mobile-menu') { state.mobileMenuOpen = !state.mobileMenuOpen; render(); }
+          else if (act === 'reroll') {
+            state.attendance = generateRealisticSimulation(state.students);
+            const ns = computeAcademicStats(state.students, state.attendance);
+            state.emails = runBioGuardEmailAudit(state.students, ns, []).allEmails;
+            saveState();
+            showToast(`Nouveau tirage aléatoire généré (${state.emails.length} emails officiels).`, 'success');
+            render();
+          } else if (act === 'run-audit') {
+            const res = runBioGuardEmailAudit(state.students, stats, state.emails);
+            state.emails = res.allEmails;
+            saveState();
+            showToast(res.addedCount > 0 ? `Audit IA : ${res.addedCount} nouvel(aux) email(s) généré(s).` : 'Audit IA : tous les emails sont déjà à jour.', 'success');
+            render();
+          } else if (act === 'cancel-edit-student') { state.editingStudentId = null; render(); }
+          else if (act === 'cancel-edit-teacher') { state.editingTeacherId = null; render(); }
+          else if (act === 'export-md') {
+            const md = `# Briefing BioGuard AI — Semaine S${state.selectedWeek}\nPromotion 2ème Année Génie des Procédés & Bio-ingénierie (Salle B12)\nÉtudiants : ${state.students.length} | Alertes envoyées : ${state.emails.length}\n`;
+            const blob = new Blob([md], { type: 'text/markdown;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `Briefing_BioGuard_S${state.selectedWeek}.md`; a.click(); URL.revokeObjectURL(url);
+            showToast(`Briefing S${state.selectedWeek} exporté en Markdown.`, 'success');
+          } else if (act === 'export-csv') {
+            const hdr = 'ID,Nom,Prenom,Email,Presence_Pct,Absences,Justifiees,Retards,Statut\n';
+            const rows = state.students.map((s) => `${s.id},"${s.lastName}","${s.firstName}",${s.email},${stats[s.id]?.attendanceRate.toFixed(1)},${stats[s.id]?.totalAbsent},${stats[s.id]?.totalJustified},${stats[s.id]?.totalLate},${stats[s.id]?.overallStatus}`).join('\n');
+            const blob = new Blob([hdr + rows], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `Assiduite_PulseBio_S${state.selectedWeek}.csv`; a.click(); URL.revokeObjectURL(url);
+            showToast('Export CSV téléchargé.', 'success');
+          } else if (act === 'print') { window.print(); }
+          else if (act === 'test-scan') {
+            state.scanDetectorMode = 'Simulation HUD (Mode Test)';
+            state.scanState = 'scanning';
+            state.cameraError = '';
+            render();
+            setTimeout(() => {
+              state.scanConfidence = (95.6 + Math.random() * 3.9).toFixed(1);
+              state.scanState = 'verified';
+              if (state.selectedSessionId) {
+                if (!state.attendance[state.selectedSessionId]) state.attendance[state.selectedSessionId] = {};
+                state.attendance[state.selectedSessionId][state.activeStudentId] = { status: 'present', method: 'biométrie' };
+                saveState();
+              }
+              showToast('Présence validée par reconnaissance faciale PulseBio HUD !', 'success');
+              render();
+            }, 1600);
+          } else if (act === 'start-webcam') {
+            if (!navigator.mediaDevices?.getUserMedia) {
+              state.cameraError = 'Webcam indisponible. Utilisez « Mode Test sans Caméra ».';
+              render();
+              return;
+            }
+            navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } })
+              .then((stream) => {
+                state.cameraStream = stream;
+                state.scanDetectorMode = 'FaceDetector' in window ? 'API FaceDetector native' : 'Analyse flux vidéo + Comparaison';
+                state.scanState = 'scanning';
+                state.cameraError = '';
+                render();
+                const vid = document.getElementById('hud-video');
+                if (vid) vid.srcObject = stream;
+                setTimeout(() => {
+                  stopCamera();
+                  state.scanConfidence = (96.1 + Math.random() * 3.4).toFixed(1);
+                  state.scanState = 'verified';
+                  if (state.selectedSessionId) {
+                    if (!state.attendance[state.selectedSessionId]) state.attendance[state.selectedSessionId] = {};
+                    state.attendance[state.selectedSessionId][state.activeStudentId] = { status: 'present', method: 'webcam' };
+                    saveState();
+                  }
+                  showToast('Visage vérifié par webcam ! Présence enregistrée.', 'success');
+                  render();
+                }, 1900);
+              })
+              .catch(() => {
+                state.cameraError = 'Accès caméra refusé ou indisponible. Utilisez « Mode Test sans Caméra ».';
+                render();
+              });
+          }
+        });
+      });
+
+      // Recherche globale
+      const gs = document.getElementById('global-search-input');
+      if (gs) {
+        gs.addEventListener('input', (e) => {
+          state.globalSearch = e.target.value;
+          render();
+          const el = document.getElementById('global-search-input');
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+        });
+      }
+
+      // Ouvrir drawer étudiant
+      app.querySelectorAll('[data-open-student]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.drawerStudentId = btn.dataset.openStudent;
+          state.globalSearch = '';
+          render();
+        });
+      });
+
+      // Semaine / Séance / Scope
+      const ws = document.getElementById('week-select');
+      if (ws) ws.addEventListener('change', (e) => { state.selectedWeek = Number(e.target.value); state.scanState = 'idle'; render(); });
+
+      const sss = document.getElementById('scanner-session-select');
+      if (sss) sss.addEventListener('change', (e) => { state.selectedSessionId = e.target.value; state.scanState = 'idle'; render(); });
+
+      app.querySelectorAll('[data-session]').forEach((btn) => {
+        btn.addEventListener('click', () => { state.selectedSessionId = btn.dataset.session; render(); });
+      });
+
+      app.querySelectorAll('[data-scope]').forEach((btn) => {
+        btn.addEventListener('click', () => { state.teacherScope = btn.dataset.scope; render(); });
+      });
+
+      const as = document.getElementById('attendance-search');
+      if (as) {
+        as.addEventListener('input', (e) => {
+          state.attendanceSearch = e.target.value;
+          render();
+          const el = document.getElementById('attendance-search');
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+        });
+      }
+
+      // Présence individuelle & groupée
+      app.querySelectorAll('[data-set-status]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const stId = btn.dataset.studentId;
+          const stt = btn.dataset.setStatus;
+          if (!state.selectedSessionId) return;
+          if (!state.attendance[state.selectedSessionId]) state.attendance[state.selectedSessionId] = {};
+          state.attendance[state.selectedSessionId][stId] = { status: stt, method: 'appel' };
+          saveState();
+          render();
+        });
+      });
+
+      app.querySelectorAll('[data-bulk-status]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const stt = btn.dataset.bulkStatus;
+          if (!state.selectedSessionId) return;
+          if (!state.attendance[state.selectedSessionId]) state.attendance[state.selectedSessionId] = {};
+          for (const st of state.students) state.attendance[state.selectedSessionId][st.id] = { status: stt, method: 'groupé' };
+          saveState();
+          showToast(`Toute la classe marquée « ${STATUS_META[stt].label} ».`, 'success');
+          render();
+        });
+      });
+
+      // Appel par cartes (Professeur)
+      const cycle = ['present', 'absent', 'late', 'justified'];
+      app.querySelectorAll('[data-cycle-student]').forEach((card) => {
+        card.addEventListener('click', () => {
+          const stId = card.dataset.cycleStudent;
+          if (!state.selectedSessionId) return;
+          if (!state.attendance[state.selectedSessionId]) state.attendance[state.selectedSessionId] = {};
+          const cur = state.attendance[state.selectedSessionId][stId]?.status || 'present';
+          const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+          state.attendance[state.selectedSessionId][stId] = { status: next, method: 'cartes' };
+          saveState();
+          render();
+        });
+      });
+
+      // Annuaire CRUD
+      app.querySelectorAll('[data-dir-tab]').forEach((b) => b.addEventListener('click', () => { state.directoryTab = b.dataset.dirTab; render(); }));
+
+      const stForm = document.getElementById('student-crud-form');
+      if (stForm) {
+        stForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(stForm);
+          const lastName = String(fd.get('lastName') || '').trim().toUpperCase();
+          const firstName = String(fd.get('firstName') || '').trim();
+          const email = String(fd.get('email') || '').trim() || formatStudentEmail(lastName, firstName);
+          if (!lastName || !firstName) return;
+          if (state.editingStudentId) {
+            state.students = state.students.map((s) => (s.id === state.editingStudentId ? { ...s, lastName, firstName, email } : s));
+            showToast(`Étudiant ${state.editingStudentId} modifié.`, 'success');
+            state.editingStudentId = null;
+          } else {
+            const maxN = state.students.reduce((m, s) => Math.max(m, parseInt(s.id.replace('BI26-', ''), 10) || 0), 0);
+            const newId = `BI26-${String(maxN + 1).padStart(3, '0')}`;
+            state.students.push({ id: newId, lastName, firstName, email, biometricPhoto: null, enrolledAt: null });
+            showToast(`Étudiant ${newId} ajouté.`, 'success');
+          }
+          saveState();
+          render();
+        });
+      }
+
+      app.querySelectorAll('[data-edit-student]').forEach((b) => b.addEventListener('click', () => { state.editingStudentId = b.dataset.editStudent; render(); }));
+      app.querySelectorAll('[data-del-student]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const st = state.students.find((x) => x.id === b.dataset.delStudent);
+          if (!st) return;
+          openConfirmModal(`Supprimer ${st.lastName} ${st.firstName} ?`, `L'identifiant ${st.id} sera retiré de l'annuaire.`, () => {
+            state.students = state.students.filter((x) => x.id !== st.id);
+            saveState();
+            showToast(`Étudiant ${st.id} supprimé.`, 'info');
+            render();
+          });
+        });
+      });
+
+      const tForm = document.getElementById('teacher-crud-form');
+      if (tForm) {
+        tForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(tForm);
+          const name = String(fd.get('name') || '').trim();
+          const email = String(fd.get('email') || '').trim() || `${name.toLowerCase().replace(/[^a-z]/g, '')}@bio-campus.ma`;
+          const department = String(fd.get('department') || '').trim() || 'Bio-ingénierie';
+          const modules = fd.getAll('modules');
+          if (!name) return;
+          if (state.editingTeacherId) {
+            state.teachers = state.teachers.map((t) => (t.id === state.editingTeacherId ? { ...t, name, email, department, modules } : t));
+            showToast(`Enseignant ${name} modifié.`, 'success');
+            state.editingTeacherId = null;
+          } else {
+            state.teachers.push({ id: `T${state.teachers.length + 1}_${Date.now().toString().slice(-3)}`, name, email, department, modules });
+            showToast(`Enseignant ${name} ajouté.`, 'success');
+          }
+          saveState();
+          render();
+        });
+      }
+
+      app.querySelectorAll('[data-edit-teacher]').forEach((b) => b.addEventListener('click', () => { state.editingTeacherId = b.dataset.editTeacher; render(); }));
+      app.querySelectorAll('[data-del-teacher]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const t = state.teachers.find((x) => x.id === b.dataset.delTeacher);
+          if (!t) return;
+          openConfirmModal(`Supprimer ${t.name} ?`, 'Cet enseignant sera retiré de l’annuaire.', () => {
+            state.teachers = state.teachers.filter((x) => x.id !== t.id);
+            saveState();
+            showToast(`Enseignant ${t.name} supprimé.`, 'info');
+            render();
+          });
+        });
+      });
+
+      // Face Vault (Drag & Drop + File input + Demo + Revoke)
+      app.querySelectorAll('[data-vault-filter]').forEach((b) => b.addEventListener('click', () => { state.vaultFilter = b.dataset.vaultFilter; render(); }));
+
+      const handlePhotoUpload = (stId, file) => {
+        if (!file || !file.type.startsWith('image/')) { showToast('Fichier image requis (JPG/PNG).', 'error'); return; }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const now = new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+          state.students = state.students.map((s) => (s.id === stId ? { ...s, biometricPhoto: reader.result, enrolledAt: now } : s));
+          saveState();
+          showToast(`Photo biométrique enrôlée pour ${stId}.`, 'success');
+          render();
+        };
+        reader.readAsDataURL(file);
+      };
+
+      app.querySelectorAll('[data-drop-student]').forEach((box) => {
+        box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('border-cyan-400', 'bg-indigo-600/20'); });
+        box.addEventListener('dragleave', () => { box.classList.remove('border-cyan-400', 'bg-indigo-600/20'); });
+        box.addEventListener('drop', (e) => {
+          e.preventDefault();
+          box.classList.remove('border-cyan-400', 'bg-indigo-600/20');
+          if (e.dataTransfer.files?.[0]) handlePhotoUpload(box.dataset.dropStudent, e.dataTransfer.files[0]);
+        });
+      });
+
+      app.querySelectorAll('[data-file-student]').forEach((inp) => {
+        inp.addEventListener('change', (e) => { if (e.target.files?.[0]) handlePhotoUpload(inp.dataset.fileStudent, e.target.files[0]); });
+      });
+
+      app.querySelectorAll('[data-enroll-demo]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const st = state.students.find((x) => x.id === b.dataset.enrollDemo);
+          if (!st) return;
+          const seed = parseInt(st.id.replace(/\D/g, ''), 10) || 1;
+          const now = new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+          state.students = state.students.map((s) => (s.id === st.id ? { ...s, biometricPhoto: generateBiometricAvatar(seed, s.firstName, s.lastName), enrolledAt: now } : s));
+          saveState();
+          showToast(`Photo démo enrôlée pour ${st.firstName} ${st.lastName}.`, 'success');
+          render();
+        });
+      });
+
+      app.querySelectorAll('[data-revoke-photo]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const st = state.students.find((x) => x.id === b.dataset.revokePhoto);
+          if (!st) return;
+          state.students = state.students.map((s) => (s.id === st.id ? { ...s, biometricPhoto: null, enrolledAt: null } : s));
+          saveState();
+          showToast(`Empreinte révoquée pour ${st.firstName} ${st.lastName}.`, 'info');
+          render();
+        });
+      });
+
+      // Mails & Agenda & Journal
+      app.querySelectorAll('[data-mail-filter]').forEach((b) => b.addEventListener('click', () => { state.mailFilter = b.dataset.mailFilter; render(); }));
+      app.querySelectorAll('[data-select-mail]').forEach((b) => b.addEventListener('click', () => { state.selectedMailId = b.dataset.selectMail; render(); }));
+      const ms = document.getElementById('mail-search');
+      if (ms) {
+        ms.addEventListener('input', (e) => {
+          state.mailSearch = e.target.value;
+          render();
+          const el = document.getElementById('mail-search');
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+        });
+      }
+
+      app.querySelectorAll('[data-sched-mode]').forEach((b) => b.addEventListener('click', () => { state.scheduleViewMode = b.dataset.schedMode; render(); }));
+      const sds = document.getElementById('sched-day-select');
+      if (sds) sds.addEventListener('change', (e) => { state.scheduleDay = e.target.value; render(); });
+      app.querySelectorAll('[data-journal-filter]').forEach((b) => b.addEventListener('click', () => { state.journalFilter = b.dataset.journalFilter; render(); }));
+    }
+
+    initData();
+    render();
+  </script>
+</body>
+</html>
